@@ -6,7 +6,6 @@ import "stdlib/http" as httphelper
 
 import "github.com/Iribala/town-builder/internal/routes/common"
 import "github.com/Iribala/town-builder/internal/services/terrain" as terrainsvc
-import "github.com/Iribala/town-builder/internal/storage"
 
 # TerrainTile returns a cached terrain tile for the given z/x/y coordinates.
 # When a `src` query parameter is supplied (and its host is allowlisted), the
@@ -51,7 +50,7 @@ func tile(response: httphelper.Response, request: httphelper.Request)
         "schema_version": terrainsvc.SchemaVersion,
     }
     # Serve from cache when present.
-    cached, cerr := storage.CacheGet(cacheKey)
+    cached, cerr := terrainsvc.CachedTile(cacheKey)
     if cerr equals empty
         w := response.Raw()
         w.Header().Set("Cache-Control", "public, max-age=300")

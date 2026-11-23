@@ -10,7 +10,6 @@ import "github.com/Iribala/town-builder/internal/mapx"
 import "github.com/Iribala/town-builder/internal/routes/common"
 import "github.com/Iribala/town-builder/internal/services/history" as histsvc
 import "github.com/Iribala/town-builder/internal/services/town_helpers"
-import "github.com/Iribala/town-builder/internal/storage"
 
 func getHistory(response: httphelper.Response, request: httphelper.Request)
     _, ok := common.CurrentUser(response, request)
@@ -31,7 +30,7 @@ func restoreState(response: httphelper.Response, entry: map of string to any, st
         response.JSONBadRequest("Cannot {action}: no {stateKey}") onerr discard
         return false
     if sv is map of string to any as state
-        err := storage.Set("", state)
+        err := town_helpers.SaveTown("", state)
         if err isnt empty
             response.JSONError("Failed to save state", 500) onerr discard
             return false

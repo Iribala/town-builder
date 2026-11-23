@@ -37,6 +37,11 @@ func TileXY(lat: float64, lon: float64, z: int) (int, int)
 func CacheKey(z: int, x: int, y: int) string
     return "terrain:" + cast.ToString(z) + "/" + cast.ToString(x) + "/" + cast.ToString(y) + ":v" + cast.ToString(SchemaVersion)
 
+# CachedTile returns the cached tile payload for cacheKey when present; a
+# non-empty error means the key is not cached (or the cache is unavailable).
+func CachedTile(cacheKey: string) (map of string to any, error)
+    return storage.CacheGet(cacheKey)
+
 # FetchTile downloads a JSON tile from an allowlisted URL, validates it, and
 # caches the parsed payload under the supplied cache key. The upstream URL must
 # pass security.ValidateApiURL (ALLOWED_API_DOMAINS).

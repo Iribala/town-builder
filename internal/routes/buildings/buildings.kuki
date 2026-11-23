@@ -12,7 +12,6 @@ import "github.com/Iribala/town-builder/internal/normalization"
 import "github.com/Iribala/town-builder/internal/object"
 import "github.com/Iribala/town-builder/internal/routes/common"
 import "github.com/Iribala/town-builder/internal/services/town_helpers"
-import "github.com/Iribala/town-builder/internal/storage"
 
 # isValidCategory reports whether cat is one of the canonical town categories.
 # Write paths must not create arbitrary top-level keys in the shared document.
@@ -93,7 +92,7 @@ func create(response: httphelper.Response, request: httphelper.Request)
         Rotation: rotV,
         Scale: sclV,
     })
-    townData, gerr := storage.Get("")
+    townData, gerr := town_helpers.CurrentTown()
     if gerr isnt empty
         response.JSONError("Failed to load town data", 500) onerr discard
         return
@@ -112,7 +111,7 @@ func list(response: httphelper.Response, request: httphelper.Request)
     _, ok := common.CurrentUser(response, request)
     if not ok
         return
-    townData, err := storage.Get("")
+    townData, err := town_helpers.CurrentTown()
     if err isnt empty
         response.JSONError("Failed to load town data", 500) onerr discard
         return
@@ -137,7 +136,7 @@ func get(response: httphelper.Response, request: httphelper.Request)
     if not ok
         return
     id := request.PathValue("id")
-    townData, err := storage.Get("")
+    townData, err := town_helpers.CurrentTown()
     if err isnt empty
         response.JSONError("Failed to load town data", 500) onerr discard
         return
@@ -157,7 +156,7 @@ func update(response: httphelper.Response, request: httphelper.Request)
     if err isnt empty
         response.JSONBadRequest("Invalid JSON body") onerr discard
         return
-    townData, gerr := storage.Get("")
+    townData, gerr := town_helpers.CurrentTown()
     if gerr isnt empty
         response.JSONError("Failed to load town data", 500) onerr discard
         return
@@ -213,7 +212,7 @@ func remove(response: httphelper.Response, request: httphelper.Request)
     if not ok
         return
     id := request.PathValue("id")
-    townData, err := storage.Get("")
+    townData, err := town_helpers.CurrentTown()
     if err isnt empty
         response.JSONError("Failed to load town data", 500) onerr discard
         return

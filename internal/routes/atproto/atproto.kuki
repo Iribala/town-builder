@@ -4,7 +4,7 @@ import "net/http"
 import "stdlib/http" as httphelper
 
 import "github.com/Iribala/town-builder/internal/services/atproto" as atproto
-import "github.com/Iribala/town-builder/internal/storage"
+import "github.com/Iribala/town-builder/internal/services/town_helpers"
 
 func identity(response: httphelper.Response, request: httphelper.Request)
     handle := request.PathValue("handle")
@@ -23,13 +23,13 @@ func identity(response: httphelper.Response, request: httphelper.Request)
 # private). Town IDs are available to the owner at /api/towns/mine.
 func towns(response: httphelper.Response, request: httphelper.Request)
     did := request.PathValue("did")
-    ids := storage.TownIDsByOwner(did)
+    ids := town_helpers.TownIDsByOwner(did)
     response.JSON(map of string to any{"did": did, "count": len(ids)}) onerr discard
 
 # view mirrors towns (kept for backwards compatibility): count only.
 func view(response: httphelper.Response, request: httphelper.Request)
     did := request.PathValue("did")
-    ids := storage.TownIDsByOwner(did)
+    ids := town_helpers.TownIDsByOwner(did)
     response.JSON(map of string to any{"did": did, "count": len(ids)}) onerr discard
 
 # kuki:suppress "exported-nonnull-reference" "deliberate carrier: internal app API — Kukicha enforces non-null at call sites; no Go consumers"

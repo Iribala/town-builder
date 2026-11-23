@@ -7,13 +7,13 @@ import "stdlib/log"
 import "github.com/Iribala/town-builder/internal/normalization"
 import "github.com/Iribala/town-builder/internal/routes/common"
 import "github.com/Iribala/town-builder/internal/services/scene_description"
-import "github.com/Iribala/town-builder/internal/storage"
+import "github.com/Iribala/town-builder/internal/services/town_helpers"
 
 func description(response: httphelper.Response, request: httphelper.Request)
     u, ok := common.CurrentUser(response, request)
     if not ok
         return
-    data, err := storage.Get("")
+    data, err := town_helpers.CurrentTown()
     if err isnt empty
         response.JSONError("Failed to load town data", 500) onerr discard
         return
@@ -25,7 +25,7 @@ func stats(response: httphelper.Response, request: httphelper.Request)
     _, ok := common.CurrentUser(response, request)
     if not ok
         return
-    data, err := storage.Get("")
+    data, err := town_helpers.CurrentTown()
     if err isnt empty
         response.JSONError("Failed to load town data", 500) onerr discard
         return

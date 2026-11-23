@@ -13,46 +13,16 @@ import "github.com/Iribala/town-builder/internal/events" as evt
 import "github.com/Iribala/town-builder/internal/mapx"
 import "github.com/Iribala/town-builder/internal/normalization"
 import "github.com/Iribala/town-builder/internal/routes/common"
-import "github.com/Iribala/town-builder/internal/services/auth"
 import "github.com/Iribala/town-builder/internal/services/django_client"
 import "github.com/Iribala/town-builder/internal/services/town_helpers"
-import "github.com/Iribala/town-builder/internal/storage"
 import "github.com/Iribala/town-builder/internal/utils/geometry"
 import "github.com/Iribala/town-builder/internal/utils/security"
-
-# authorizeDjangoTown enforces ownership for Django-scoped operations (save to
-# a specific town_id, load a town from Django). The shared global town ("") is
-# collaborative and always allowed — it has no per-user owner. A Django town
-# with no recorded owner is treated as unowned: the first authenticated caller
-# carrying a DID may claim it on a successful modify. Once an owner exists,
-# only that DID may modify (or view, for load-from-django) the town.
-func authorizeDjangoTown(u: reference auth.UserInfo, townID: int) bool
-    if townID <= 0
-        return false
-    idStr := cast.ToString(townID)
-    owner := storage.GetTownOwner(idStr)
-    if (u is empty) or (u.Did is empty)
-        if owner is empty
-            # Degraded dev mode: token without a DID claim, unowned town.
-            return true
-        return false
-    if owner is empty
-        return true
-    return owner equals u.Did
-
-# claimTownIfUnowned records u.Did as the owner of a town that has no owner
-# yet. Called after a successful Django write (PATCH or CREATE).
-func claimTownIfUnowned(u: reference auth.UserInfo, townIDStr: string)
-    if (townIDStr is empty) or (u is empty) or (u.Did is empty)
-        return
-    if storage.GetTownOwner(townIDStr) is empty
-        storage.SetTownOwner(townIDStr, u.Did) onerr discard
 
 func getTown(response: httphelper.Response, request: httphelper.Request)
     _, ok := common.CurrentUser(response, request)
     if not ok
         return
-    data, err := storage.Get("")
+    data, err := town_helpers.CurrentTown()
     if err isnt empty
         response.JSONError("Failed to load town data", 500) onerr discard
         return
@@ -67,7 +37,7 @@ func updateTown(response: httphelper.Response, request: httphelper.Request)
     if err isnt empty
         response.JSONBadRequest("Invalid JSON body") onerr discard
         return
-    townData, gerr := storage.Get("")
+    townData, gerr := town_helpers.CurrentTown()
     if gerr isnt empty
         response.JSONError("Failed to load town data", 500) onerr discard
         return
@@ -191,7 +161,7 @@ func saveTown on h: townRouter(response: httphelper.Response, request: httphelpe
         if idInt <= 0
             response.JSONBadRequest("Invalid town_id") onerr discard
             return
-        if not authorizeDjangoTown(u, idInt)
+        if not town_helpers.AuthorizeDjangoTown(u, idInt)
             response.JSONError("Not authorized to modify this town", 403) onerr discard
             return
         _, derr := django_client.UpdateTown(idInt, payload, canonical, townName)
@@ -211,7 +181,7 @@ func saveTown on h: townRouter(response: httphelper.Response, request: httphelpe
         if searchName isnt empty
             existingID, found, serr := django_client.SearchTownByName(searchName)
             if serr equals empty and found
-                if not authorizeDjangoTown(u, existingID)
+                if not town_helpers.AuthorizeDjangoTown(u, existingID)
                     response.JSONError("Not authorized to modify this town", 403) onerr discard
                     return
                 _, uerr := django_client.UpdateTown(existingID, payload, canonical, townName)
@@ -242,11 +212,11 @@ func saveTown on h: townRouter(response: httphelper.Response, request: httphelpe
     townIDStr := ""
     if not cast.IsNil(townID)
         townIDStr = cast.ToString(townID)
-    storage.Set(townIDStr, canonical) onerr discard
+    town_helpers.SaveTown(townIDStr, canonical) onerr discard
     # Ownership is derived from the verified JWT, never from the request body.
     # Only a successful Django write can claim the town.
     if djangoWriteOK
-        claimTownIfUnowned(u, townIDStr)
+        town_helpers.ClaimTownIfUnowned(u, townIDStr)
     town_helpers.BroadcastSSE(fullEvent)
     response.JSON(map of string to any{
         "status": "success",
@@ -296,7 +266,7 @@ func loadFromDjango(response: httphelper.Response, request: httphelper.Request)
     if perr isnt empty
         response.JSONBadRequest("Invalid town id") onerr discard
         return
-    if not authorizeDjangoTown(u, idInt)
+    if not town_helpers.AuthorizeDjangoTown(u, idInt)
         response.JSONError("Not authorized to access this town", 403) onerr discard
         return
     townData, derr := django_client.GetTownByID(idInt)
@@ -344,7 +314,7 @@ func deleteModel(response: httphelper.Response, request: httphelper.Request)
     if (category is empty) or (modelID is empty) and not hasPos
         response.JSONBadRequest("Missing required parameters") onerr discard
         return
-    townData, gerr := storage.Get("")
+    townData, gerr := town_helpers.CurrentTown()
     if gerr isnt empty
         response.JSONError("Failed to load town data", 500) onerr discard
         return
@@ -422,7 +392,7 @@ func editModel(response: httphelper.Response, request: httphelper.Request)
     if (category is empty) or (modelID is empty)
         response.JSONBadRequest("Missing required parameters") onerr discard
         return
-    townData, gerr := storage.Get("")
+    townData, gerr := town_helpers.CurrentTown()
     if gerr isnt empty
         response.JSONError("Failed to load town data", 500) onerr discard
         return

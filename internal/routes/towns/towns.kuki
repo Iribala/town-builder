@@ -4,13 +4,13 @@ import "net/http"
 import "stdlib/http" as httphelper
 
 import "github.com/Iribala/town-builder/internal/routes/common"
-import "github.com/Iribala/town-builder/internal/storage"
+import "github.com/Iribala/town-builder/internal/services/town_helpers"
 
 func mine(response: httphelper.Response, request: httphelper.Request)
     u, ok := common.CurrentUser(response, request)
     if not ok
         return
-    ids := storage.TownIDsByOwner(u.Did)
+    ids := town_helpers.TownIDsByOwner(u.Did)
     towns := empty list of map of string to any
     for id in ids
         towns = append(towns, map of string to any{"town_id": id})
@@ -25,7 +25,7 @@ func byOwner(response: httphelper.Response, request: httphelper.Request)
     if u.Did isnt empty and u.Did isnt did
         response.JSONError("Not authorized to list this DID's towns", 403) onerr discard
         return
-    ids := storage.TownIDsByOwner(did)
+    ids := town_helpers.TownIDsByOwner(did)
     towns := empty list of map of string to any
     for id in ids
         towns = append(towns, map of string to any{"town_id": id})

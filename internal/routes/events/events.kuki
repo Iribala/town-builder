@@ -11,7 +11,6 @@ import "github.com/Iribala/town-builder/internal/events" as evt
 import "github.com/Iribala/town-builder/internal/pubsub"
 import "github.com/Iribala/town-builder/internal/services/auth"
 import "github.com/Iribala/town-builder/internal/services/town_helpers"
-import "github.com/Iribala/town-builder/internal/storage"
 
 func writeEvent(w: http.ResponseWriter, flusher: http.Flusher, payload: list of byte) bool
     _, err := w.Write("data: " as list of byte)
@@ -79,7 +78,7 @@ func sse(res: httphelper.Response, req: httphelper.Request)
         if playerName isnt empty
             broadcastUsers()
 
-        townData, terr := storage.Get("")
+        townData, terr := town_helpers.CurrentTown()
         if terr equals empty
             writeEventMap(w, flusher, evt.Full(townData))
         writeEventMap(w, flusher, map of string to any{

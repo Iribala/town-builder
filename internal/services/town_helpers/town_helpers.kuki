@@ -6,6 +6,7 @@ import "stdlib/log"
 
 import "github.com/Iribala/town-builder/internal/config"
 import "github.com/Iribala/town-builder/internal/events" as evt
+import "github.com/Iribala/town-builder/internal/services/auth"
 import "github.com/Iribala/town-builder/internal/storage"
 
 var publishTimeout = storage.RedisTimeout
@@ -28,6 +29,56 @@ func BroadcastSSE(event: map of string to any)
     perr := client.Publish(h.Ctx, s.PubsubChannel, msg).Err()
     if perr isnt empty
         log.Warn("Failed to broadcast SSE event (Redis unavailable): {perr}")
+
+# CurrentTown loads the shared global town document (""). The global town is
+# collaborative: it has no per-user owner.
+func CurrentTown() (map of string to any, error)
+    return storage.Get("")
+
+# SaveTown persists townData under townID without broadcasting. Pair it with
+# BroadcastSSE when the event payload differs from the stored document (e.g.
+# actor attribution), or use SaveAndBroadcast when they are one and the same.
+func SaveTown(townID: string, townData: map of string to any) error
+    return storage.Set(townID, townData)
+
+# TownIDsByOwner lists the town IDs owned by did.
+func TownIDsByOwner(did: string) list of string
+    return storage.TownIDsByOwner(did)
+
+# AuthorizeDjangoTown enforces ownership for Django-scoped operations (save to
+# a specific town_id, load a town from Django). The shared global town ("") is
+# collaborative and always allowed — it has no per-user owner. A Django town
+# with no recorded owner is treated as unowned: the first authenticated caller
+# carrying a DID may claim it on a successful modify. Once an owner exists,
+# only that DID may modify (or view, for load-from-django) the town.
+func AuthorizeDjangoTown(u: optional reference auth.UserInfo, townID: int) bool
+    if townID <= 0
+        return false
+    idStr := "{townID}"
+    owner := storage.GetTownOwner(idStr)
+    did := ""
+    if u isnt empty
+        did = u.Did
+    if did is empty
+        # Degraded dev mode: token without a DID claim, unowned town.
+        return owner is empty
+    if owner is empty
+        return true
+    return owner equals did
+
+# ClaimTownIfUnowned records u.Did as the owner of a town that has no owner
+# yet. Called after a successful Django write (PATCH or CREATE). Ownership is
+# derived from the verified JWT, never from the request body — only a
+# successful Django write can claim the town.
+func ClaimTownIfUnowned(u: optional reference auth.UserInfo, townIDStr: string)
+    if townIDStr is empty
+        return
+    if u is empty
+        return
+    if u.Did is empty
+        return
+    if storage.GetTownOwner(townIDStr) is empty
+        storage.SetTownOwner(townIDStr, u.Did) onerr discard
 
 func SaveAndBroadcast(townID: string, townData: map of string to any, event: map of string to any) error
     err := storage.Set(townID, townData)

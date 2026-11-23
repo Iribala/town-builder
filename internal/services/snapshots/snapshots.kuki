@@ -9,7 +9,10 @@ import "sync"
 import "time"
 
 import "github.com/Iribala/town-builder/internal/config"
+import "github.com/Iribala/town-builder/internal/events" as evt
 import "github.com/Iribala/town-builder/internal/mapx"
+import "github.com/Iribala/town-builder/internal/normalization"
+import "github.com/Iribala/town-builder/internal/services/town_helpers"
 import "github.com/Iribala/town-builder/internal/storage"
 import "github.com/klauspost/compress/zstd"
 import "github.com/redis/go-redis/v9" as redis
@@ -238,3 +241,18 @@ func GetSnapshotMetadata(snapshotID: string) (map of string to any, bool)
     if ferr equals empty
         return found, true
     return empty, false
+
+# RestoreSnapshot loads a snapshot, normalizes it, persists it as the current
+# town document, and broadcasts the restored state to connected clients.
+# found is false when the snapshot does not exist; err reports persistence
+# failures on an existing snapshot.
+func RestoreSnapshot(snapshotID: string) (map of string to any, bool, error)
+    data, ok := GetSnapshot(snapshotID)
+    if not ok
+        return empty, false, empty
+    normalized := normalization.Normalize(data)
+    serr := town_helpers.SaveTown("", normalized)
+    if serr isnt empty
+        return empty, true, serr
+    town_helpers.BroadcastSSE(evt.Full(normalized))
+    return normalized, true, empty
