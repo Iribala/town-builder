@@ -44,7 +44,7 @@ var kibigiaTownResponse = map of string to any{
     "category_statuses": empty list of any,
 }
 
-func setup(djangoURL: string)
+func setup(t: reference testing.T, djangoURL: string)
     s := reference of config.Settings{
         ApiURL: djangoURL,
         ApiToken: "test-token",
@@ -52,7 +52,7 @@ func setup(djangoURL: string)
         Environment: "development",
         AllowedDomains: "localhost,127.0.0.1",
         AllowedApiDomains: list of string{"localhost", "127.0.0.1"},
-        DataPath: "./data",
+        DataPath: t.TempDir(),
         StaticPath: "./static",
         TemplatesPath: "./templates",
         ModelsPath: "./static/models",
@@ -96,7 +96,7 @@ func TestSaveWithTownIdPatches(t: reference testing.T)
     )
 
     defer srv.Close()
-    setup(srv.URL + "/")
+    setup(t, srv.URL + "/")
     mux := newRouter()
 
     status, body := doJSON(mux, "POST", "/api/town/save", map of string to any{
@@ -121,7 +121,7 @@ func TestSaveWithoutIdSearchesThenCreates(t: reference testing.T)
     )
 
     defer srv.Close()
-    setup(srv.URL + "/")
+    setup(t, srv.URL + "/")
     mux := newRouter()
 
     status, body := doJSON(mux, "POST", "/api/town/save", map of string to any{
@@ -146,7 +146,7 @@ func TestSaveWithoutIdSearchesThenPatches(t: reference testing.T)
     )
 
     defer srv.Close()
-    setup(srv.URL + "/")
+    setup(t, srv.URL + "/")
     mux := newRouter()
 
     status, body := doJSON(mux, "POST", "/api/town/save", map of string to any{
@@ -159,7 +159,7 @@ func TestSaveWithoutIdSearchesThenPatches(t: reference testing.T)
         test.AssertEqual(t, townID as int, 42)
 
 func TestSaveNoDataReturns400(t: reference testing.T)
-    setup("http://localhost:8000/api/towns/")
+    setup(t, "http://localhost:8000/api/towns/")
     mux := newRouter()
     status, _ := doJSON(mux, "POST", "/api/town/save", map of string to any{
         "filename": "test.json",
@@ -173,7 +173,7 @@ func TestDjangoErrorReturnsSuccessWithWarning(t: reference testing.T)
     )
 
     defer srv.Close()
-    setup(srv.URL + "/")
+    setup(t, srv.URL + "/")
     mux := newRouter()
 
     status, body := doJSON(mux, "POST", "/api/town/save", map of string to any{
@@ -195,7 +195,7 @@ func TestLoadFromDjangoResponseShape(t: reference testing.T)
     )
 
     defer srv.Close()
-    setup(srv.URL + "/")
+    setup(t, srv.URL + "/")
     mux := newRouter()
 
     status, body := doJSON(mux, "POST", "/api/town/load-from-django/42", empty)
@@ -216,7 +216,7 @@ func TestLoadFromDjangoNormalizesLayout(t: reference testing.T)
     )
 
     defer srv.Close()
-    setup(srv.URL + "/")
+    setup(t, srv.URL + "/")
     mux := newRouter()
 
     _, body := doJSON(mux, "POST", "/api/town/load-from-django/42", empty)
@@ -235,7 +235,7 @@ func TestLoadFromDjangoUnreachable(t: reference testing.T)
     )
 
     defer srv.Close()
-    setup(srv.URL + "/")
+    setup(t, srv.URL + "/")
     mux := newRouter()
 
     status, _ := doJSON(mux, "POST", "/api/town/load-from-django/42", empty)
@@ -244,14 +244,14 @@ func TestLoadFromDjangoUnreachable(t: reference testing.T)
 # ── GetTown / UpdateTown / DeleteModel / EditModel ────────────────
 
 func TestGetTownReturnsCurrent(t: reference testing.T)
-    setup("http://localhost:8000/api/towns/")
+    setup(t, "http://localhost:8000/api/towns/")
     mux := newRouter()
     status, body := doJSON(mux, "GET", "/api/town", empty)
     test.AssertEqual(t, status, 200)
     test.AssertTrue(t, body isnt empty)
 
 func TestUpdateTownName(t: reference testing.T)
-    setup("http://localhost:8000/api/towns/")
+    setup(t, "http://localhost:8000/api/towns/")
     mux := newRouter()
     status, body := doJSON(mux, "POST", "/api/town", map of string to any{
         "townName": "NewName",
@@ -260,13 +260,13 @@ func TestUpdateTownName(t: reference testing.T)
     test.AssertEqual(t, body["status"], "success")
 
 func TestFullDataUpdate(t: reference testing.T)
-    setup("http://localhost:8000/api/towns/")
+    setup(t, "http://localhost:8000/api/towns/")
     mux := newRouter()
     status, _ := doJSON(mux, "POST", "/api/town", sampleLayout)
     test.AssertEqual(t, status, 200)
 
 func TestDeleteNonexistentReturns404(t: reference testing.T)
-    setup("http://localhost:8000/api/towns/")
+    setup(t, "http://localhost:8000/api/towns/")
     mux := newRouter()
     status, _ := doJSON(mux, "DELETE", "/api/town/model", map of string to any{
         "id": "nonexistent",
@@ -275,7 +275,7 @@ func TestDeleteNonexistentReturns404(t: reference testing.T)
     test.AssertEqual(t, status, 404)
 
 func TestEditNonexistentReturns404(t: reference testing.T)
-    setup("http://localhost:8000/api/towns/")
+    setup(t, "http://localhost:8000/api/towns/")
     mux := newRouter()
     status, _ := doJSON(mux, "PUT", "/api/town/model", map of string to any{
         "id": "nonexistent",

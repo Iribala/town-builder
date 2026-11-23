@@ -16,7 +16,7 @@ import "github.com/golang-jwt/jwt/v5" as jwtpkg
 
 const ownerSecret = "test-secret-key-at-least-32-bytes-long!"
 
-func setupOwned(djangoURL: string)
+func setupOwned(t: reference testing.T, djangoURL: string)
     s := reference of config.Settings{
         ApiURL: djangoURL,
         ApiToken: "test-token",
@@ -26,7 +26,7 @@ func setupOwned(djangoURL: string)
         Environment: "development",
         AllowedDomains: "localhost,127.0.0.1",
         AllowedApiDomains: list of string{"localhost", "127.0.0.1"},
-        DataPath: "./data",
+        DataPath: t.TempDir(),
         StaticPath: "./static",
         TemplatesPath: "./templates",
         ModelsPath: "./static/models",
@@ -80,7 +80,7 @@ func TestFirstSuccessfulModifyClaimsOwnership(t: reference testing.T)
     )
 
     defer srv.Close()
-    setupOwned(srv.URL + "/")
+    setupOwned(t, srv.URL + "/")
     alice := tokenFor("alice", "did:plc:alice")
 
     status, _ := ownershipRequest("POST", "/api/town/save", map of string to any{
@@ -98,7 +98,7 @@ func TestFailedDjangoSyncDoesNotClaimOwnership(t: reference testing.T)
     )
 
     defer srv.Close()
-    setupOwned(srv.URL + "/")
+    setupOwned(t, srv.URL + "/")
     alice := tokenFor("alice", "did:plc:alice")
 
     status, _ := ownershipRequest("POST", "/api/town/save", map of string to any{
@@ -116,7 +116,7 @@ func TestNonOwnerCannotOverwriteDjangoTown(t: reference testing.T)
     )
 
     defer srv.Close()
-    setupOwned(srv.URL + "/")
+    setupOwned(t, srv.URL + "/")
     alice := tokenFor("alice", "did:plc:alice")
     bob := tokenFor("bob", "did:plc:bob")
 
@@ -142,7 +142,7 @@ func TestLoadFromDjangoRequiresOwnershipAndPost(t: reference testing.T)
     )
 
     defer srv.Close()
-    setupOwned(srv.URL + "/")
+    setupOwned(t, srv.URL + "/")
     storage.SetTownOwner("42", "did:plc:alice") onerr discard
     alice := tokenFor("alice", "did:plc:alice")
     bob := tokenFor("bob", "did:plc:bob")
@@ -161,7 +161,7 @@ func TestClientOwnerDidIsIgnored(t: reference testing.T)
     )
 
     defer srv.Close()
-    setupOwned(srv.URL + "/")
+    setupOwned(t, srv.URL + "/")
     bob := tokenFor("bob", "did:plc:bob")
 
     # Bob tries to attribute the town he just wrote to Alice's DID.
