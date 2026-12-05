@@ -246,7 +246,7 @@ func GetSnapshotMetadata(snapshotID: string) (map of string to any, bool)
 # town document, and broadcasts the restored state to connected clients.
 # found is false when the snapshot does not exist; err reports persistence
 # failures on an existing snapshot.
-func RestoreSnapshot(snapshotID: string) (map of string to any, bool, error)
+func RestoreSnapshot(snapshotID: string, actor: string = "", did: string = "") (map of string to any, bool, error)
     data, ok := GetSnapshot(snapshotID)
     if not ok
         return empty, false, empty
@@ -254,5 +254,5 @@ func RestoreSnapshot(snapshotID: string) (map of string to any, bool, error)
     serr := town_helpers.SaveTown("", normalized)
     if serr isnt empty
         return empty, true, serr
-    town_helpers.BroadcastSSE(evt.Full(normalized))
+    town_helpers.BroadcastSSE(evt.Full(normalized, actor, did))
     return normalized, true, empty

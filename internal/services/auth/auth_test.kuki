@@ -124,6 +124,29 @@ func TestMalformedTokenRejected(t: reference testing.T)
     _, err := auth.VerifyTokenString("not.a.valid.jwt.token")
     test.AssertError(t, err)
 
+func TestDidClaimParsed(t: reference testing.T)
+    setupAuthEnabled()
+    claims := jwtpkg.MapClaims{
+        "username": "alice",
+        "did": "did:plc:alice",
+        "exp": time.Now().Add(time.Hour).Unix(),
+    }
+    tok := signToken(claims, TestJwtSecret)
+    result, err := auth.VerifyTokenString(tok)
+    test.AssertNoError(t, err)
+    test.AssertEqual(t, result.Did, "did:plc:alice")
+
+func TestMissingDidLeavesEmpty(t: reference testing.T)
+    setupAuthEnabled()
+    claims := jwtpkg.MapClaims{
+        "username": "alice",
+        "exp": time.Now().Add(time.Hour).Unix(),
+    }
+    tok := signToken(claims, TestJwtSecret)
+    result, err := auth.VerifyTokenString(tok)
+    test.AssertNoError(t, err)
+    test.AssertEqual(t, result.Did, "")
+
 # ── GetCurrentUser ────────────────────────────────────────────────
 
 func TestDevModeBypass(t: reference testing.T)

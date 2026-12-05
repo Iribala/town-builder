@@ -1,0 +1,31 @@
+petiole events_test
+
+import "stdlib/test"
+import "testing"
+
+import "github.com/Iribala/town-builder/internal/events"
+
+func TestNewBuildsAttributedEnvelope(t: reference testing.T)
+    event := events.New(events.EventType.Edit, "alice", "did:plc:alice")
+    test.AssertEqual(t, event["type"], "edit")
+    test.AssertEqual(t, event["actor"], "alice")
+    test.AssertEqual(t, event["did"], "did:plc:alice")
+    if event["seq"] is int64 as seq
+        test.AssertTrue(t, seq > 0)
+    else
+        test.AssertTrue(t, false)
+
+func TestFullDefaultsToSystemActor(t: reference testing.T)
+    event := events.Full(map of string to any{"buildings": empty list of any})
+    test.AssertEqual(t, event["type"], "full")
+    test.AssertEqual(t, event["actor"], "")
+    test.AssertEqual(t, event["did"], "")
+    _, hasTown := event["town"]
+    test.AssertTrue(t, hasTown)
+
+func TestStampFillsMissingFieldsWithoutReplacingSeq(t: reference testing.T)
+    event := map of string to any{"type": "users", "seq": 7}
+    stamped := events.Stamp(event)
+    test.AssertEqual(t, stamped["seq"], 7)
+    test.AssertEqual(t, stamped["actor"], "")
+    test.AssertEqual(t, stamped["did"], "")

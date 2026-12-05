@@ -193,3 +193,20 @@ func TestStringReturnsEmpty(t: reference testing.T)
     for cat in normalization.Categories
         if result[cat] is list of map of string to any as items
             test.AssertEqual(t, len(items), 0)
+
+func TestNormalizePreservesAndMintsIDs(t: reference testing.T)
+    input := list of any{
+        map of string to any{"id": "bld-001", "category": "buildings", "model": "house.glb"},
+        map of string to any{"category": "buildings", "model": "shop.glb"},
+    }
+    result := normalization.Normalize(input)
+    if result["buildings"] is list of map of string to any as buildings
+        test.AssertEqual(t, len(buildings), 2)
+        test.AssertEqual(t, buildings[0]["id"], "bld-001")
+        if buildings[1]["id"] is string as minted
+            test.AssertTrue(t, minted isnt empty)
+            test.AssertTrue(t, minted isnt "bld-001")
+        else
+            test.AssertTrue(t, false)
+    else
+        test.AssertTrue(t, false)

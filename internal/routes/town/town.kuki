@@ -44,11 +44,9 @@ func updateTown(response: httphelper.Response, request: httphelper.Request)
     if mapx.Has(data, "townName") and len(data) equals 1
         name := mapx.Str(data, "townName")
         townData["townName"] = name
-        town_helpers.SaveAndBroadcast(
-            "",
-            townData,
-            map of string to any{"type": "name", "townName": name, "actor": u.Username, "did": u.Did},
-        ) onerr discard
+        event := evt.New(evt.EventType.Name, u.Username, u.Did)
+        event["townName"] = name
+        town_helpers.SaveAndBroadcast("", townData, event) onerr discard
         log.Info("Updated town name to: {name}")
         response.JSON(map of string to any{"status": "success"}) onerr discard
         return
@@ -67,14 +65,11 @@ func updateTown(response: httphelper.Response, request: httphelper.Request)
                             arr[i] = entry
                             townData[category] = arr
                             updated = true
-                            town_helpers.SaveAndBroadcast("", townData, map of string to any{
-                                "type": "driver",
-                                "category": category,
-                                "id": modelID,
-                                "driver": driver,
-                                "actor": u.Username,
-                                "did": u.Did,
-                            }) onerr discard
+                            event := evt.New(evt.EventType.Driver, u.Username, u.Did)
+                            event["category"] = category
+                            event["id"] = modelID
+                            event["driver"] = driver
+                            town_helpers.SaveAndBroadcast("", townData, event) onerr discard
                             log.Info("Updated driver for {category} id={modelID} to {driver}")
                             break
         if not updated
@@ -83,9 +78,7 @@ func updateTown(response: httphelper.Response, request: httphelper.Request)
         response.JSON(map of string to any{"status": "success"}) onerr discard
         return
     canonical := normalization.Normalize(data)
-    fullEvent := evt.Full(canonical)
-    fullEvent["actor"] = u.Username
-    fullEvent["did"] = u.Did
+    fullEvent := evt.Full(canonical, u.Username, u.Did)
     town_helpers.SaveAndBroadcast("", canonical, fullEvent) onerr discard
     response.JSON(map of string to any{"status": "success"}) onerr discard
 
@@ -105,6 +98,23 @@ func newTownRouter() townRouter
 func normalizeFilename(name: string) string
     base := strpkg.TrimSuffix(name, ".json")
     return base + ".json"
+
+# assignSaveIDs gives every submitted list item a stable ID and returns the
+# client-key → server-ID mapping the UI applies after save. The temporary
+# client_id is removed before normalization so it never enters storage or SSE.
+func assignSaveIDs(rawData: any) list of map of string to any
+    mappings := empty list of map of string to any
+    if rawData is list of any as items
+        for raw in items
+            if raw is map of string to any as item
+                clientID := mapx.Str(item, "client_id")
+                id := normalization.EnsureID(item)
+                delete item["client_id"]
+                mappings = append(mappings, map of string to any{
+                    "client_id": clientID,
+                    "id": id,
+                })
+    return mappings
 
 func saveTown on h: townRouter(response: httphelper.Response, request: httphelper.Request)
     if h.initErr isnt empty
@@ -126,6 +136,7 @@ func saveTown on h: townRouter(response: httphelper.Response, request: httphelpe
     if (filename is empty) and not mapx.Has(payload, "filename")
         filename = "town_data.json"
     townName := mapx.Str(payload, "townName")
+    idMappings := assignSaveIDs(rawData)
     canonical := normalization.Normalize(rawData)
     localMsg := ""
     if filename isnt empty
@@ -146,9 +157,7 @@ func saveTown on h: townRouter(response: httphelper.Response, request: httphelpe
         localMsg = "Town saved locally to {fn}."
     else
         localMsg = "Local save skipped (no filename)."
-    fullEvent := evt.Full(canonical)
-    fullEvent["actor"] = u.Username
-    fullEvent["did"] = u.Did
+    fullEvent := evt.Full(canonical, u.Username, u.Did)
     djangoMsg := ""
     djangoWriteOK := false
     var townID: any = empty
@@ -222,13 +231,14 @@ func saveTown on h: townRouter(response: httphelper.Response, request: httphelpe
         "status": "success",
         "message": "{localMsg}{djangoMsg}",
         "town_id": townID,
+        "ids": idMappings,
     }) onerr discard
 
 func loadTown on h: townRouter(response: httphelper.Response, request: httphelper.Request)
     if h.initErr isnt empty
         response.JSONError("Data directory unavailable", 500) onerr discard
         return
-    _, ok := common.CurrentUser(response, request)
+    u, ok := common.CurrentUser(response, request)
     if not ok
         return
     body := empty map of string to any
@@ -249,7 +259,7 @@ func loadTown on h: townRouter(response: httphelper.Response, request: httphelpe
         response.JSONError("Failed to read file", 500) onerr discard
         return
     canonical := normalization.Normalize(townData)
-    town_helpers.SaveAndBroadcast("", canonical, evt.Full(canonical)) onerr discard
+    town_helpers.SaveAndBroadcast("", canonical, evt.Full(canonical, u.Username, u.Did)) onerr discard
     log.Info("Town loaded from {fn}")
     response.JSON(map of string to any{
         "status": "success",
@@ -280,7 +290,11 @@ func loadFromDjango(response: httphelper.Response, request: httphelper.Request)
     else
         layoutData = empty list of any
     canonical := normalization.Normalize(layoutData)
-    town_helpers.SaveAndBroadcast(cast.ToString(idInt), canonical, evt.Full(canonical)) onerr discard
+    town_helpers.SaveAndBroadcast(
+        cast.ToString(idInt),
+        canonical,
+        evt.Full(canonical, u.Username, u.Did),
+    ) onerr discard
     info := map of string to any{
         "id": townData["id"],
         "name": townData["name"],
@@ -300,7 +314,7 @@ func loadFromDjango(response: httphelper.Response, request: httphelper.Request)
     }) onerr discard
 
 func deleteModel(response: httphelper.Response, request: httphelper.Request)
-    _, ok := common.CurrentUser(response, request)
+    u, ok := common.CurrentUser(response, request)
     if not ok
         return
     body := empty map of string to any
@@ -332,11 +346,10 @@ func deleteModel(response: httphelper.Response, request: httphelper.Request)
                             if j isnt i
                                 newArr = append(newArr, arr[j])
                         townData[category] = newArr
-                        town_helpers.SaveAndBroadcast("", townData, map of string to any{
-                            "type": "delete",
-                            "category": category,
-                            "id": modelID,
-                        }) onerr discard
+                        event := evt.New(evt.EventType.Delete, u.Username, u.Did)
+                        event["category"] = category
+                        event["id"] = modelID
+                        town_helpers.SaveAndBroadcast("", townData, event) onerr discard
                         response.JSON(map of string to any{
                             "status": "success",
                             "message": "Deleted model with ID {modelID}",
@@ -362,12 +375,11 @@ func deleteModel(response: httphelper.Response, request: httphelper.Request)
                 if j isnt closestIdx
                     newArr = append(newArr, arr[j])
             townData[category] = newArr
-            town_helpers.SaveAndBroadcast("", townData, map of string to any{
-                "type": "delete",
-                "category": category,
-                "position": pos,
-                "deleted_id": deletedID,
-            }) onerr discard
+            event := evt.New(evt.EventType.Delete, u.Username, u.Did)
+            event["category"] = category
+            event["position"] = pos
+            event["deleted_id"] = deletedID
+            town_helpers.SaveAndBroadcast("", townData, event) onerr discard
             px := pos["x"]
             py := pos["y"]
             pz := pos["z"]
@@ -379,7 +391,7 @@ func deleteModel(response: httphelper.Response, request: httphelper.Request)
     response.JSONNotFound("Model not found") onerr discard
 
 func editModel(response: httphelper.Response, request: httphelper.Request)
-    _, ok := common.CurrentUser(response, request)
+    u, ok := common.CurrentUser(response, request)
     if not ok
         return
     body := empty map of string to any
@@ -412,12 +424,11 @@ func editModel(response: httphelper.Response, request: httphelper.Request)
                         entry["scale"] = scl
                     arr[i] = entry
                     townData[category] = arr
-                    town_helpers.SaveAndBroadcast("", townData, map of string to any{
-                        "type": "edit",
-                        "category": category,
-                        "id": modelID,
-                        "data": entry,
-                    }) onerr discard
+                    event := evt.New(evt.EventType.Edit, u.Username, u.Did)
+                    event["category"] = category
+                    event["id"] = modelID
+                    event["data"] = entry
+                    town_helpers.SaveAndBroadcast("", townData, event) onerr discard
                     response.JSON(map of string to any{
                         "status": "success",
                         "message": "Updated model with ID {modelID}",

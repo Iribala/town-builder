@@ -1,5 +1,19 @@
 # Town Builder — Security Review
 
+> **Document status:** the findings and suggested remediation order below are
+> the 2026-11-07 point-in-time review. Read them together with the dated
+> **Remediation status (applied 2026-11-08)** section, not as a list of currently
+> open High/Medium bugs.
+>
+> **Planning addendum (2026-12-05):** a new roadmap audit found residual
+> multi-town issues not covered by the original remediation: keyed storage is
+> not used by most runtime editing routes, `by-owner` still admits DID-less
+> production tokens, and the browser atproto flow is nonfunctional. Workstream 1
+> has since closed the related stable-ID and SSE actor-attribution gaps with
+> regression tests. The remaining items are tracked in
+> `docs/plans/actionable-plan.md`; this addendum is not a new full security
+> review.
+
 **Date:** 2026-11-07 · **Scope:** full tree (`cmd/`, `internal/`, `static/`, `templates/`, `deploy/`: Dockerfile, k8s/, GitHub Actions, scripts/) · **Method:** manual source review (Kukicha + brewed Go semantics, Three.js frontend), plus `kukicha audit` for dependencies and a live `html/template` escaping check
 
 ---

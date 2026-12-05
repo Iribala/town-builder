@@ -19,13 +19,13 @@ GO_VERSION=$(go version | awk '{print $3}')
 echo "✓ $GO_VERSION found"
 echo ""
 
-# Check Kukicha (optional — only needed for editing .kuki sources; brewed .go files are committed)
-echo "Checking Kukicha (optional)..."
+# Check Kukicha (needed to brew the gitignored .go sources before build/test)
+echo "Checking Kukicha..."
 if command -v kukicha &> /dev/null; then
     KUKICHA_VERSION=$(kukicha version 2>&1 | awk '{print $NF}')
     echo "✓ kukicha $KUKICHA_VERSION found"
 else
-    echo "⚠️  kukicha not found. Required only if you edit .kuki sources."
+    echo "⚠️  kukicha not found. Required to generate Go sources before build/test."
     echo "   Install from https://github.com/kukichalang/kukicha/releases"
 fi
 echo ""
@@ -87,6 +87,6 @@ echo "Next steps:"
 echo "1. Edit .env file with your configuration"
 echo "2. Start Redis: redis-server"
 echo "3. Run development server: ./scripts/dev.sh"
-echo "   or: go run ./cmd/server"
+echo "   or: ./scripts/brew.sh && go run ./cmd/server"
 echo ""
 echo "Access the application at: http://127.0.0.1:5001/"

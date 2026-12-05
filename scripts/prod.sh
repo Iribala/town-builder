@@ -1,5 +1,5 @@
 #!/bin/bash
-# Start the production server (Kukicha backend, prebuilt binary)
+# Brew, build, and start the production server (Kukicha backend)
 
 set -e
 
@@ -42,6 +42,9 @@ fi
 
 echo "✓ Prerequisites checked"
 echo ""
+
+# Transpile .kuki sources to Go (required on a fresh checkout and after edits)
+"$(dirname "$0")/brew.sh"
 
 # Build optimized binary, then exec it
 echo "Building production binary..."

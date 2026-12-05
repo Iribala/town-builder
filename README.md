@@ -5,15 +5,18 @@ A web-based 3D town building application with real-time multiplayer collaboratio
 ## Quick Start
 
 ### Prerequisites
-- Go 1.26+
-- Redis (for multiplayer)
-- [Kukicha](https://github.com/kukichalang/kukicha) (only if editing `.kuki` sources — brewed `.go` files are committed)
+- Go 1.27.4+ (required by `go.mod`)
+- Redis (optional for a single-tab smoke test; required for multiplayer)
+- [Kukicha](https://github.com/kukichalang/kukicha) 0.86.13 (required to brew `.kuki` sources — brewed `.go` files are gitignored build artifacts)
 
 ### Installation
 ```bash
 # Clone the repository
-git clone https://github.com/your-repo/town-builder.git
+git clone https://github.com/Iribala/town-builder.git
 cd town-builder
+
+# Extract the Kukicha standard library (fresh checkout or compiler upgrade)
+kukicha init
 
 # Sync Go modules
 go mod download
@@ -30,7 +33,8 @@ chmod +x scripts/*.sh
 **Development mode:**
 ```bash
 ./scripts/dev.sh
-# or directly: go run ./cmd/server
+# or, after ./scripts/brew.sh:
+go run ./cmd/server
 ```
 - Starts server on http://127.0.0.1:5001
 - Default CORS for localhost
@@ -54,25 +58,41 @@ chmod +x scripts/*.sh
 
 ## Configuration
 
-Create a `.env` file (or use `./scripts/setup.sh`):
+Create a `.env` file (or use `./scripts/setup.sh`). See `.env.example` for the
+complete list.
 
 ```env
-# Required for production
+# Required when JWT auth is enabled (the production default)
 JWT_SECRET_KEY=your_secure_random_string
 DISABLE_JWT_AUTH=false
+
+# Host and browser allowlists — use public hostnames/origins in production
+ALLOWED_HOSTS=localhost,127.0.0.1
+ALLOWED_ORIGINS=http://localhost:3000,http://localhost:5001
+
+# Outbound Django/Kibigia allowlist (SSRF protection)
+ALLOWED_DOMAINS=localhost,127.0.0.1
 
 # Redis
 REDIS_URL=redis://localhost:6379/0
 
-# CORS (comma-separated)
-ALLOWED_ORIGINS=http://localhost:3000,http://localhost:5001
-
-# Environment
+# Environment: development or production
 ENVIRONMENT=development
+
+# Optional Django/Kibigia integration
+TOWN_API_URL=http://localhost:8000/api/towns/
+TOWN_API_JWT_TOKEN=your_django_api_jwt_token_here
+KIBIGIA_EXCHANGE_URL=http://localhost:8000/issues/town-builder/exchange/
+KIBIGIA_EXCHANGE_SECRET=your_shared_exchange_secret
 
 # Reverse proxy path prefix (e.g., /town-builder when behind a proxy)
 ROOT_PATH=
 ```
+
+`ENVIRONMENT=production` requires `ALLOWED_HOSTS`; the server refuses to boot
+without it. Auth-code launches require `KIBIGIA_EXCHANGE_SECRET`, and Django
+sync requires `TOWN_API_URL` plus `TOWN_API_JWT_TOKEN`. Values already present
+in the shell/container environment take precedence over `.env`.
 
 **Security Note**: Never commit your `.env` file with secrets!
 
@@ -81,8 +101,10 @@ ROOT_PATH=
 The `scripts/` directory contains helpful utilities:
 
 - `setup.sh` - Initial setup and dependency check
-- `dev.sh` - Start development server
-- `prod.sh` - Build and start production server
+- `brew.sh` - Transpile `.kuki` sources to gitignored Go files
+- `dev.sh` - Brew and start development server
+- `prod.sh` - Brew, build, and start production server
+- `test-js.sh` - Run frontend `node:test` suites
 - `check-health.sh` - System health diagnostics
 - `clean.sh` - Clean build artifacts
 
@@ -104,12 +126,15 @@ See `scripts/README.md` for detailed usage.
 
 ## Architecture
 
-- **Backend**: Kukicha (transpiled to Go) with Redis — `net/http.ServeMux` + Go 1.22 method patterns
+- **Backend**: Kukicha (transpiled to Go) with Redis — `net/http.ServeMux` + Go 1.22 method patterns and Routes → Services → Storage layering
 - **Frontend**: Vanilla JavaScript (no framework) with a hand-written WebGL2 renderer (`static/js/webgl2/`)
 - **Physics**: Kukicha WASM (spatial grid, collision detection, car physics)
 - **Multiplayer**: Server-Sent Events + Redis Pub/Sub
+- **Consistency**: saves preserve stable object IDs, and SSE envelopes carry `seq` plus `actor`/`did` attribution
 
 Sources live in `*.kuki` files under `cmd/` and `internal/`; `./scripts/brew.sh` (run automatically by the dev/prod scripts) transpiles them to gitignored `.go` files for `go test` / `go build`.
+
+**Current runtime note:** keyed `town_data:<townID>` storage exists, but most editing/query/history/snapshot routes still operate on the legacy global town. Per-town runtime isolation is in progress (see `docs/plans/actionable-plan.md` Workstream 2).
 
 ## Deployment
 
@@ -123,19 +148,22 @@ See `docs/ARCHITECTURE.md` for technical details.
 
 ### Running Tests
 ```bash
+# Required on a fresh checkout and after editing .kuki sources:
+./scripts/brew.sh
 go test ./...
 ```
 
 Frontend JavaScript tests (Node's built-in runner, no dependencies):
 ```bash
-./scripts/test-js.sh   # or: node --test tests/js/
+./scripts/test-js.sh
+# or:
+node --test tests/js/*.test.cjs
 ```
 
 ### Building WASM Modules
 ```bash
 # Edit physics_wasm.kuki, then:
-kukicha brew --stdout physics_wasm.kuki > physics_wasm.go
-sed -i 's|^//go:build ignore$|//go:build js \&\& wasm|' physics_wasm.go
+kukicha brew --stdout --build-tag "js && wasm" physics_wasm.kuki > physics_wasm.go
 ./build_wasm.sh
 ```
 Outputs `static/wasm/physics_greentea.wasm`.

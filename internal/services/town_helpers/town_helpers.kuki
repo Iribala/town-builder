@@ -12,8 +12,7 @@ import "github.com/Iribala/town-builder/internal/storage"
 var publishTimeout = storage.RedisTimeout
 
 func BroadcastSSE(event: map of string to any)
-    if _, ok := event["seq"]; not ok
-        event["seq"] = evt.NextSeq()
+    event = evt.Stamp(event)
     client := storage.Client()
     if client equals empty
         return

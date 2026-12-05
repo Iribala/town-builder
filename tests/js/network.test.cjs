@@ -14,7 +14,7 @@
  * corresponding stub to createHarness() below; stripModule() fails loudly
  * when it encounters module syntax it cannot handle.
  *
- * Run with: ./scripts/test-js.sh   (or: node --test tests/js/)
+ * Run with: ./scripts/test-js.sh   (or: node --test tests/js/*.test.cjs)
  */
 
 const fs = require('node:fs');
@@ -75,6 +75,8 @@ function createHarness() {
         loadCount: 0,
         disposed: [],
         removed: [],
+        apiResponse: {},
+        currentTownId: null,
         dom: {
             'town-name-display': { textContent: 'My Town' },
             'town-name-input': { value: 'My Town' }
@@ -95,7 +97,7 @@ function createHarness() {
         setToken: () => {},
         getBasePath: () => '',
         setBasePath: () => {},
-        setCurrentTownId: () => {},
+        setCurrentTownId: (id) => { state.currentTownId = id; },
         setCurrentTownName: (name) => state.nameChanges.push(name),
         setCurrentTownDescription: () => {},
         setCurrentTownLatitude: () => {},
@@ -105,7 +107,7 @@ function createHarness() {
         updateOnlineUsersList: (users) => state.userLists.push(users),
         updateCursor: (...args) => state.cursors.push(args),
         // api
-        apiFetch: async () => ({ json: async () => ({}) }),
+        apiFetch: async () => ({ json: async () => state.apiResponse }),
         fetch: async () => ({ ok: true }),
         // scene-state
         scene: { remove: (object) => state.removed.push(object) },
@@ -142,7 +144,14 @@ function createHarness() {
         filename: 'network.js'
     });
 
-    return { handleServerEvent: sandbox.handleServerEvent, state, sandbox };
+    return {
+        handleServerEvent: sandbox.handleServerEvent,
+        saveSceneToServer: sandbox.saveSceneToServer,
+        buildSaveItems: sandbox.buildSaveItems,
+        applySavedObjectIds: sandbox.applySavedObjectIds,
+        state,
+        sandbox
+    };
 }
 
 /** A layout item as emitted by POST /api/town/save (or the buildings API). */
@@ -369,4 +378,74 @@ test('unknown event types are logged, not thrown', async () => {
     const { handleServerEvent, state } = createHarness();
     await assert.doesNotReject(handleServerEvent({ type: 'something-new' }));
     assert.equal(state.placedObjects.length, 0);
+});
+
+test('save payload preserves server IDs and stable client keys', () => {
+    const { buildSaveItems } = createHarness();
+    const existing = makeObject('buildings', 'house.gltf', 'server-a');
+    existing.position.x = 3;
+    const fresh = makeObject('trees', 'tree_A.gltf');
+
+    const items = buildSaveItems([existing, fresh]);
+    assert.equal(items[0].id, 'server-a');
+    assert.equal(items[0].client_id, existing.userData.clientId);
+    assert.equal(items[0].category, 'buildings');
+    assert.deepEqual(Array.from(items[0].position), [3, 0, 0]);
+    assert.equal(items[1].id, undefined, 'new objects let the server mint an ID');
+    assert.ok(items[1].client_id, 'new objects still have a client correlation key');
+
+    const again = buildSaveItems([fresh]);
+    assert.equal(again[0].client_id, items[1].client_id, 'client key is stable across saves');
+});
+
+test('save response IDs are applied by client key, not array position', () => {
+    const { applySavedObjectIds } = createHarness();
+    const first = makeObject('buildings', 'house.gltf');
+    first.userData.clientId = 'local-a';
+    const second = makeObject('trees', 'tree_A.gltf');
+    second.userData.clientId = 'local-b';
+
+    applySavedObjectIds([first, second], [
+        { client_id: 'local-b', id: 'obj_b' },
+        { client_id: 'local-a', id: 'obj_a' }
+    ]);
+
+    assert.equal(first.userData.id, 'obj_a');
+    assert.equal(second.userData.id, 'obj_b');
+});
+
+test('saveSceneToServer stamps returned IDs onto local objects', async () => {
+    const { saveSceneToServer, state } = createHarness();
+    const object = makeObject('buildings', 'house.gltf');
+    object.userData.clientId = 'local-a';
+    state.placedObjects.push(object);
+    state.apiResponse = {
+        town_id: 42,
+        ids: [{ client_id: 'local-a', id: 'obj_server' }]
+    };
+
+    await saveSceneToServer({ data: [] });
+
+    assert.equal(object.userData.id, 'obj_server');
+    assert.equal(state.currentTownId, 42);
+});
+
+test('save response followed by full snapshot keeps identity without reloading', async () => {
+    const { saveSceneToServer, handleServerEvent, state } = createHarness();
+    const object = makeObject('buildings', 'house.gltf', null);
+    object.userData.clientId = 'local-a';
+    state.placedObjects.push(object);
+    state.apiResponse = {
+        town_id: 42,
+        ids: [{ client_id: 'local-a', id: 'obj_server' }]
+    };
+
+    await saveSceneToServer({ data: [] });
+    await handleServerEvent(full([item('obj_server', 'buildings', 'house.gltf', 7)]));
+
+    assert.equal(state.placedObjects.length, 1);
+    assert.strictEqual(state.placedObjects[0], object, 'the local object is reused');
+    assert.equal(state.placedObjects[0].userData.id, 'obj_server');
+    assert.equal(state.placedObjects[0].position.x, 7);
+    assert.equal(state.loadCount, 0, 'the saved object is not reloaded');
 });

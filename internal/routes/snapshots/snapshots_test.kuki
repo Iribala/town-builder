@@ -1,0 +1,51 @@
+petiole snapshots_test
+
+import "net/http/httptest"
+import "stdlib/test"
+import "testing"
+
+import "github.com/Iribala/town-builder/internal/config"
+import "github.com/Iribala/town-builder/internal/events"
+import "github.com/Iribala/town-builder/internal/routes/router"
+import "github.com/Iribala/town-builder/internal/services/snapshots" as snapsvc
+import "github.com/Iribala/town-builder/internal/storage"
+
+var capturedEvent: map of string to any
+
+func captureEvent(event: map of string to any)
+    capturedEvent = event
+
+func TestRestoreBroadcastEnvelope(t: reference testing.T)
+    config.SetForTest(reference of config.Settings{
+        DisableJwtAuth: true,
+        Environment: "development",
+        MaxSnapshots: 10,
+        MaxSseConnectionsPerUser: 3,
+        DataPath: t.TempDir(),
+        AllowedDomains: "localhost,127.0.0.1",
+        AllowedApiDomains: list of string{"localhost", "127.0.0.1"},
+    })
+    storage.SetClient(empty)
+    storage.ResetMemory()
+    town := map of string to any{
+        "buildings": list of any{
+            map of string to any{"id": "bld-1", "model": "house.glb", "category": "buildings"},
+        },
+    }
+    storage.Set("", town) onerr discard
+    snapshotID, err := snapsvc.CreateSnapshot(town, "test", "")
+    test.AssertNoError(t, err)
+    defer snapsvc.DeleteSnapshot(snapshotID)
+
+    capturedEvent = empty map of string to any
+    events.SetObserverForTest(captureEvent)
+    defer events.SetObserverForTest(empty)
+
+    req := httptest.NewRequest("POST", "/api/snapshots/" + snapshotID + "/restore", empty)
+    rec := httptest.NewRecorder()
+    router.NewMux().ServeHTTP(rec, req)
+
+    test.AssertEqual(t, rec.Result().StatusCode, 200)
+    test.AssertEqual(t, capturedEvent["type"], "full")
+    test.AssertEqual(t, capturedEvent["actor"], "dev-user")
+    test.AssertEqual(t, capturedEvent["did"], "")

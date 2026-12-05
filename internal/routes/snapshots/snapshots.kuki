@@ -57,11 +57,11 @@ func get(response: httphelper.Response, request: httphelper.Request)
     }) onerr discard
 
 func restore(response: httphelper.Response, request: httphelper.Request)
-    _, ok := common.CurrentUser(response, request)
+    u, ok := common.CurrentUser(response, request)
     if not ok
         return
     id := request.PathValue("id")
-    _, found, rerr := snapsvc.RestoreSnapshot(id)
+    _, found, rerr := snapsvc.RestoreSnapshot(id, u.Username, u.Did)
     if not found
         response.JSONNotFound("Snapshot not found") onerr discard
         return

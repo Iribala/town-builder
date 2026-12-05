@@ -1,5 +1,11 @@
 # Town Builder API Documentation
 
+> **Runtime scoping status (2026-12-05):** the building/programmatic APIs
+> currently operate on the legacy global runtime town. Keyed per-town storage
+> exists but is not yet threaded through these endpoints. See
+> `docs/plans/actionable-plan.md` Workstream 2 before relying on multi-town
+> isolation.
+
 ## New Programmatic Building API Endpoints
 
 ### Buildings API (`/api/buildings`)

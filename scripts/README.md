@@ -15,7 +15,7 @@ Sets up the development environment by checking prerequisites, syncing Go module
 
 What it does:
 - Checks Go version (1.26+ required)
-- Checks Kukicha (optional — only needed for editing `.kuki` sources)
+- Checks Kukicha (required to brew the gitignored Go sources)
 - Checks Redis installation and status
 - Runs `go mod download`
 - Creates .env from template
@@ -53,6 +53,7 @@ Safety checks:
 - Verifies Go toolchain is available
 
 What it does:
+- Runs `./scripts/brew.sh` first (required on a fresh checkout)
 - `go build -ldflags="-s -w" -o bin/town-server ./cmd/server`
 - `exec ./bin/town-server`
 
@@ -97,8 +98,10 @@ No dependencies, bundler or browser required (requires Node.js 20+).
 ```bash
 ./scripts/test-js.sh
 # or directly:
-node --test tests/js/
+node --test tests/js/*.test.cjs
 ```
+
+The script uses an explicit glob and fails if no test files are discovered.
 
 What it covers:
 - SSE event dispatch (`full`, `edit`, `delete`, `driver`, `name`, `cursor`, `users`, `error`)

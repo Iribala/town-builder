@@ -1,5 +1,11 @@
 # Programmatic API for Claude Integration
 
+> **Runtime scoping status (2026-12-05):** batch, query, history, and snapshot
+> endpoints currently operate on the legacy global runtime town. Keyed per-town
+> storage exists but is not yet threaded through these APIs. See
+> `docs/plans/actionable-plan.md` Workstream 2 before relying on multi-town
+> isolation.
+
 This document describes the medium-level programmatic APIs added to Town Builder to enable better AI-driven interaction and automation.
 
 ## Overview

@@ -24,7 +24,7 @@ func getHistory(response: httphelper.Response, request: httphelper.Request)
         "can_redo": histsvc.CanRedo(),
     }) onerr discard
 
-func restoreState(response: httphelper.Response, entry: map of string to any, stateKey: string, action: string, pastTense: string, pushBack: func(map of string to any)) bool
+func restoreState(response: httphelper.Response, entry: map of string to any, stateKey: string, action: string, pastTense: string, pushBack: func(map of string to any), actor: string, did: string) bool
     sv, sok := entry[stateKey]
     if not sok or cast.IsNil(sv)
         response.JSONBadRequest("Cannot {action}: no {stateKey}") onerr discard
@@ -35,7 +35,7 @@ func restoreState(response: httphelper.Response, entry: map of string to any, st
             response.JSONError("Failed to save state", 500) onerr discard
             return false
         pushBack(entry)
-        town_helpers.BroadcastSSE(evt.Full(state))
+        town_helpers.BroadcastSSE(evt.Full(state, actor, did))
         op := mapx.Str(entry, "operation")
         log.Info("{action} operation: {op}")
         response.JSON(map of string to any{
@@ -50,7 +50,7 @@ func restoreState(response: httphelper.Response, entry: map of string to any, st
         return false
 
 func undo(response: httphelper.Response, request: httphelper.Request)
-    _, ok := common.CurrentUser(response, request)
+    u, ok := common.CurrentUser(response, request)
     if not ok
         return
     if not histsvc.CanUndo()
@@ -60,7 +60,16 @@ func undo(response: httphelper.Response, request: httphelper.Request)
     if not eok
         response.JSONBadRequest("Failed to get last operation") onerr discard
         return
-    restoreState(response, entry, "before_state", "undo", "Undid", histsvc.PushRedoEntry)
+    restoreState(
+        response,
+        entry,
+        "before_state",
+        "undo",
+        "Undid",
+        histsvc.PushRedoEntry,
+        u.Username,
+        u.Did,
+    )
 
 func redoPushBack(entry: map of string to any)
     histsvc.AddEntry(
@@ -72,7 +81,7 @@ func redoPushBack(entry: map of string to any)
     ) onerr discard
 
 func redo(response: httphelper.Response, request: httphelper.Request)
-    _, ok := common.CurrentUser(response, request)
+    u, ok := common.CurrentUser(response, request)
     if not ok
         return
     if not histsvc.CanRedo()
@@ -82,7 +91,7 @@ func redo(response: httphelper.Response, request: httphelper.Request)
     if not eok
         response.JSONBadRequest("Failed to get redo operation") onerr discard
         return
-    restoreState(response, entry, "after_state", "redo", "Redid", redoPushBack)
+    restoreState(response, entry, "after_state", "redo", "Redid", redoPushBack, u.Username, u.Did)
 
 func clearHist(response: httphelper.Response, request: httphelper.Request)
     _, ok := common.CurrentUser(response, request)

@@ -9,6 +9,7 @@ import "stdlib/test"
 import "testing"
 
 import "github.com/Iribala/town-builder/internal/config"
+import "github.com/Iribala/town-builder/internal/events"
 import "github.com/Iribala/town-builder/internal/routes/router"
 import "github.com/Iribala/town-builder/internal/storage"
 
@@ -103,3 +104,40 @@ func TestCreateRequiresPosition(t: reference testing.T)
     mux := router.NewMux()
     code, _ := do(mux, "POST", "/api/buildings", map of string to any{"model": "house.glb"})
     test.AssertEqual(t, code, 400)
+
+var capturedEvent: map of string to any
+
+func captureEvent(event: map of string to any)
+    capturedEvent = event
+
+func TestBuildingMutationEnvelopes(t: reference testing.T)
+    setup()
+    capturedEvent = empty map of string to any
+    events.SetObserverForTest(captureEvent)
+    defer events.SetObserverForTest(empty)
+    mux := router.NewMux()
+
+    code, created := do(mux, "POST", "/api/buildings", map of string to any{
+        "model": "house.glb",
+        "category": "buildings",
+        "position": map of string to any{"x": 1.0, "y": 0.0, "z": 1.0},
+    })
+    test.AssertEqual(t, code, 201)
+    test.AssertEqual(t, capturedEvent["type"], "full")
+    test.AssertEqual(t, capturedEvent["actor"], "dev-user")
+    test.AssertEqual(t, capturedEvent["did"], "")
+
+    id := ""
+    if created["id"] is string as createdID
+        id = createdID
+    code, _ = do(mux, "PUT", "/api/buildings/" + id, map of string to any{
+        "position": map of string to any{"x": 2.0, "y": 0.0, "z": 3.0},
+    })
+    test.AssertEqual(t, code, 200)
+    test.AssertEqual(t, capturedEvent["type"], "edit")
+    test.AssertEqual(t, capturedEvent["actor"], "dev-user")
+
+    code, _ = do(mux, "DELETE", "/api/buildings/" + id, empty)
+    test.AssertEqual(t, code, 200)
+    test.AssertEqual(t, capturedEvent["type"], "delete")
+    test.AssertEqual(t, capturedEvent["actor"], "dev-user")

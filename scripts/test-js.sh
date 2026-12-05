@@ -12,4 +12,11 @@ if ! command -v node > /dev/null 2>&1; then
 fi
 
 echo "Running frontend JavaScript tests..."
-exec node --test tests/js/
+shopt -s nullglob
+test_files=(tests/js/*.test.cjs)
+if [ ${#test_files[@]} -eq 0 ]; then
+    echo "❌ Error: no frontend test files found in tests/js/."
+    exit 1
+fi
+
+exec node --test "${test_files[@]}"

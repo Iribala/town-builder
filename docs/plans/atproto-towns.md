@@ -1,5 +1,12 @@
 # Towns on atproto — research & plan
 
+> **Status note (2026-12-05):** This is background research, not the current
+> execution checklist. Use [`actionable-plan.md`](./actionable-plan.md) for
+> verified status and sequencing. In particular, token boot and HttpOnly SSE
+> cookies now exist, keyed-storage helpers are only partially wired into the
+> runtime, the atproto routes are scaffolds, and the browser OAuth flow is not
+> operational yet.
+
 Tie a town to an atproto (Bluesky) account, room-style. Research notes first (what
 flo-bit and tangled.sh actually do), then a concrete plan for this repo.
 
@@ -114,11 +121,27 @@ server (our "knot"), with the PDS holding ownership + snapshots.
 
 ## What town-builder has today
 
-- Identity: JWT `username`/`sub` claim → `UserInfo.Username` (`internal/services/auth/auth.kuki`), no DID, no per-user state. Tokens come from the upstream kibigia/Django service or, in dev, `dev-user`.
-- Storage: **one global town** — `townKey = "town_data"` const, zstd JSON blob in Redis; snapshots/history global too. Multiplayer is per-tab presence (`static/js/main.js` self-reported name, cursor u.Username).
-- Town create/update: `POST /api/town/save` — normalize → local JSON → Redis → Django (`town_id` if provided, else name-search, else `CreateTown`). Town identity today = Django `town_id`, surfaced to client via `window.currentTownId`.
-- Read-back from Django: `GET /api/town/load-from-django/{id}` → `{id,name,description,lat,long,category_statuses}`.
-- Frontend auth is **currently broken** — `window.__TOKEN` is embedded in `templates/index.html:356-372` but never read into `app-state.token` (`setToken` imported in `static/js/network.js:9`, never called); with real JWT auth on, the UI would 401.
+- Identity: JWT `username`/`sub` claims plus an optional `did` claim are parsed
+  into `UserInfo` (`internal/services/auth/auth.kuki`). Tokens come from the
+  upstream kibigia/Django service or, in dev, the configured development user.
+  Upstream issuance of a real `did` claim remains an external dependency.
+- Storage: keyed `town_data:<townID>` helpers and a `town_owner:<townID>` index
+  exist. However, most runtime town/building/scene/history/snapshot/query paths
+  still use the legacy global `""` document. Multi-town isolation is therefore
+  incomplete.
+- Town save: `POST /api/town/save` normalizes, writes local/Django state, stores
+  the keyed town document, and derives ownership from the verified JWT DID —
+  never from the request body. Other editing surfaces have not caught up.
+- Frontend auth: `embed.js`/`main.js` now pass the embedded token to
+  `setToken(...)`; `network.js` uses bearer auth and obtains an HttpOnly SSE
+  cookie from `POST /api/auth/sse-cookie`.
+- Atproto: identity/PDS resolution helpers and count-only
+  `/atproto/towns/{did}` / `/atproto/view/{did}` scaffolds exist. The browser
+  OAuth/session/record-write flow is not operational, and there is no public
+  spectator renderer yet.
+
+See [`actionable-plan.md`](./actionable-plan.md) for the verified gap list and
+implementation order.
 
 ## Design: tie a town to a DID
 
@@ -173,26 +196,32 @@ without our involvement.
 **Recommendation: C for phase 1 with A's client OAuth, B for phase 3.** Start
 with ownership-only records written from the browser (room's exact write-call
 pattern, `putRecord`), read-back/discovery open to anyone, and leave
-server-side writes + snapshot sync to a later phase (indigo's oauth pkg keeps
-it accessible from Go).
+server-side writes + snapshot sync to a later phase (`kukicha.org/atproto` is the
+current preferred server-side platform; indigo remains the underlying research
+reference).
 
 ### Concretely, in this repo
 
-**Phase 0 — unblock auth plumbing (bug-level prerequisite)**
-- `static/js/`: read `window.__TOKEN` → `setToken(...)` in the boot path
-  (`setToken` is imported in `network.js` but never called today); write the
-  `auth_token` cookie alongside the existing `userName` cookie so `/events`
-  works with JWTs on.
-- `internal/services/auth/auth.kuki`: extend `UserInfo` with `Did`; when the
-  JWT carries a `did` claim, use it as identity.
+> The sketches below preserve the original design reasoning. Current status and
+> acceptance criteria live in [`actionable-plan.md`](./actionable-plan.md).
 
-**Phase 1 — per-town storage + ownership index (no atproto write path yet)**
-- `internal/storage/storage.kuki`: parameterize the `townKey` const →
-  `town_data:<townID>`, plus an index `town_owner:<townID> → did`, so N towns
-  can coexist (the const today forces one global town).
-- Routes: `GET /api/towns/mine` (towns owned by the `Authorization:` holder)
-  and `GET /api/towns/by-owner/{did}` (owned by a given DID, from the index),
-  falling through to `django_client.SearchTownByName` for legacy towns.
+**Phase 0 — unblock auth plumbing (bug-level prerequisite; mostly landed)**
+- [x] `static/js/`: read the embedded token → `setToken(...)` in the boot path.
+- [x] Obtain an HttpOnly `auth_token` cookie from `POST /api/auth/sse-cookie` so
+      `/events` works with JWTs on. The old JS-readable-cookie approach is not
+      the current implementation.
+- [x] `internal/services/auth/auth.kuki`: parse `UserInfo.Did` from the JWT.
+- [ ] Finish uniform SSE actor attribution, the stable-ID save round-trip, and
+      auth/envelope regression tests.
+
+**Phase 1 — per-town storage + ownership index (partially landed)**
+- [x] `internal/storage/storage.kuki`: keyed `town_data:<townID>` plus
+      `town_owner:<townID> → did` helpers.
+- [~] Thread those keys through every runtime route. Most still use the legacy
+      global `""` document.
+- [x] Route skeletons: `GET /api/towns/mine` and
+      `GET /api/towns/by-owner/{did}`.
+- [ ] Finish listing authorization/legacy behavior and multi-town tests.
 
 **Phase 2 — link a town to a DID (client OAuth)**
 - Frontend: `@atcute/oauth-browser-client` + `@atcute/client` as ESM imports in
@@ -205,8 +234,9 @@ it accessible from Go).
   rkey = `<townId>` slug, conditional on updates (tangled reads the record
   then re-puts with `swapRecord: ex.Cid` — port that CAS so two writers can't
   clobber). Same `putRecord` + blob pattern room uses.
-- Server: save route accepts an optional `ownerDid` field → stores
-  `town_owner:<townID>=<did>`; cursor events can carry it for display.
+- Server: derive ownership from a verified JWT `did` or a verified PDS record.
+      Never accept optional `ownerDid`/`owner_did` request fields as authority.
+      Cursor events may carry `did` for display only.
 - Unauth reads (mirroring room's `getRoom` pattern, server-cached):
   - `GET /atproto/identity/{handle}` → `{did, pds}` (proxy to `resolveHandle`
     + PLC/DID-doc lookup).
@@ -225,11 +255,15 @@ it accessible from Go).
   small LRU session cache, confidential client with JWKS at
   `/oauth/jwks.json`, dev mode via `NewLocalhostConfig` (127.0.0.1, not
   `localhost`).
-- Serve `client-metadata.json` at `{{.RootPath}}/client-metadata.json`.
+- Serve the confidential client's `client-metadata.json` at
+  `{{.RootPath}}/oauth/client-metadata.json` (distinct from any browser
+  public-client metadata document).
 - On `POST /api/snapshots`: zstd-encode → `com.atproto.repo.uploadBlob` →
   `putRecord` `org.kibigia.town.snapshot` with the blob ref; restore path reads
   record → blob → existing `loadTown`. Reuses the zstd dependency already in
-  go.mod; indigo is the only new dependency.
+  go.mod. The current platform direction is `kukicha.org/atproto`; indigo is the
+  underlying implementation/research reference, not an automatic new direct
+  dependency.
 
 **Phase 4 — build permissions, server-side (optional)**
 - Add `collaborators: [did…]` to the `town` record *as metadata only*; actual
@@ -382,23 +416,26 @@ namespaces in one browser session — kibigia's `username` (JWT claim) and the
 atproto `did`. `/api/cursor/update` stamps `username`; ownership keys on
 `did`. Bridging options, in preferred order:
 
-1. **kibigia adds a `did` claim to its JWTs** — *already planned upstream*
-   (ATPROTO-SPACES.md Phase 2). When it lands, town-builder trusts DIDs from
-   the same trust anchor it uses for every authenticated request — zero new
-   crypto on our side; `UserInfo.Did` (phase 0) is the receiving end. Their
-   `pds_url` field on the user lets us skip the PLC resolution hop too.
+1. **kibigia adds a `did` claim to its JWTs** — *standalone Phase 0 in the
+   current upstream roadmap, decoupled from Spaces alpha*. When it lands,
+   town-builder trusts DIDs from the same trust anchor it uses for every
+   authenticated request — zero new crypto on our side; `UserInfo.Did` is the
+   receiving end. Their `pds_url` field on the user lets us skip the PLC
+   resolution hop too.
 2. **Claim-and-verify with no upstream changes** (ours, independent of
-   upstream): the client (room-style browser OAuth) sends `ownerDid` on save
-   and writes the `org.kibigia.town` record itself; the *server verifies
+   upstream): the client (room-style browser OAuth) writes the
+   `org.kibigia.town` record itself and asks the server to verify it. Any
+   `ownerDid` sent to the server is only a hint. The *server verifies
    out-of-band* — resolve the DID's PDS, read `org.kibigia.town/<townId>`,
-   confirm `townId` + `knot` match us (tangled's verify-don't-trust, applied
-   at write time). Until verified, ownership is `pending` and the town
-   behaves open (phase-1); after verification, writes are owner-gated
-   (phase 4). A second DID claiming an already-verified town is refused:
-   first verified record wins; re-claim requires the owner's release
-   (`deleteRecord`), which the server can also observe via jetstream
-   (phase 5). This works today and remains correct *after* option 1 lands
-   (option 1 just makes verification instantaneous at login).
+   confirm record author + `townId` + `knot` match us (tangled's
+   verify-don't-trust, applied at write time). Until verified, ownership is
+   `pending` and write behavior must be explicit/safe; after verification,
+   writes are owner-gated (Phase 4). A second DID claiming an already-verified
+   town is refused: first verified record wins; re-claim requires the owner's
+   release (`deleteRecord`), which the server can also observe via jetstream
+   (Phase 5). This design needs no upstream change; it is **not implemented
+   yet** and remains correct *after* option 1 lands (option 1 just makes
+   verification instantaneous at login).
 3. Fallback if neither works: skip server-side enforcement; the record is
    display-only provenance for the gallery (weakest, still useful).
 
@@ -425,12 +462,16 @@ window — see risks below.)
 - [x] tangled.sh source deep dive (`tangled.org/@tangled.org/core`: oauth, lexicons, ingester, serververify, knot2 migration). *@tangled.org/core*
 - [x] kibigia source verified (`~/repos/python/kibigia`: town_builder views, Town/profile models, bluesky utils, ATPROTO-SPACES.md roadmap). *corrects NSID to `org.kibigia.*`, confirms no-ownership greenfield, confirms upstream DID-claim plan*
 - [x] Draft coordination message (`docs/plans/kibigia-coordination.md` — ready to file as issue or `docs/planning/ATPROTO-TOWN-OWNERSHIP.md` upstream).
-- [ ] Coordinate with kibigia upstream: `org.kibigia.*` domain ownership, `did` JWT claim timing (their Spaces Phase 2), optional `Town.owner` mirror.
-- [ ] Phase 0 `setToken` wiring and did-carrying JWTs.
-- [ ] Phase 1 per-town storage keys + ownership index (prereq for linking rather than global towns).
-- [ ] Phase 2 client OAuth via atcute + record write on town save.
-- [ ] Phase 2.5 DID bridging to kibigia (pick: `did` JWT claim upstream, or server-side claim-and-verify).
-- [ ] Phase 3 (opt) indigo server-side oauth + snapshot→blob sync.
+- [ ] Coordinate with kibigia upstream: `org.kibigia.*` domain ownership,
+      `did` claim timing (their standalone Phase 0 in `ATPROTO-SPACES.md`,
+      decoupled from Spaces alpha), optional `Town.owner` mirror.
+- [x] Phase 0 `setToken` wiring, did-carrying JWT parsing, HttpOnly SSE cookie,
+      stable-ID save round-trip, and uniform SSE actor/did envelopes. Regressions
+      cover cookie/auth failures, a valid SSE connection, save IDs, and boot.
+- [ ] Phase 1 per-town storage keys + ownership index (prereq for linking rather than global towns). **Partial:** keyed helpers exist, but most runtime routes still use global `""`.
+- [ ] Phase 2 client OAuth via atcute + record write on town save. **Partial:** vendored assets and resolution/count-route scaffolds exist; the browser OAuth/session/write flow is nonfunctional.
+- [ ] Phase 2.5 DID bridging to kibigia (pick: `did` JWT claim upstream, or server-side claim-and-verify). **Partial:** JWT DID claiming exists; PDS claim-and-verify/pending states do not.
+- [ ] Phase 3 (opt) `kukicha.org/atproto` server-side OAuth + snapshot→blob sync.
 - [ ] Phase 4 (opt) server-side build ACLs (PDS record carries metadata only).
 - [ ] Phase 5 (opt) jetstream-fed public gallery with ownership verification.
 - [ ] Spectator mode: read-only shared-link view without SSE (no new auth surface).
@@ -446,9 +487,20 @@ window — see risks below.)
   write record creation. Community namespaces
   (`community.lexicon.calendar.*`) remain a precedent if we ever want a
   type no single domain owns.
-- Town record sizes: keep the `org.kibigia.town` record tiny (metadata + pointers). Full layouts live in Redis (`town_data`) & Django — never the PDS. Snapshot only.
-- `{did, pds}` resolution results are cached server-side with a TTL so PDS/PLC downtime doesn't take our read endpoints down. Players who never sign in keep the localStorage save path (room does exactly this: saved locally **and/or** in your account).
-- **DID vs username in claims**: today's JWTs carry only `username`/`sub` and Django-issued tokens have no DID. Phase 0's `Did` claim must come from somewhere real — either kibigia adds it, or the client passes `ownerDid` explicitly on save (client OAuth already knows it), and the server stores `town_owner:<townID>=<did>` as the index. If neither is present, towns stay unclaimed (phase 1 behavior) rather than silently assigned to `dev-user`.
+- Town record sizes: keep the `org.kibigia.town` record tiny (metadata +
+  pointers). Full layouts live in Redis (`town_data:<townID>`, with legacy
+  `town_data`) and Django — never the PDS. Snapshot only.
+- `{did, pds}` resolution results must be cached server-side with a TTL before
+  public discovery ships, so PDS/PLC downtime doesn't take our read endpoints
+  down. The current resolution skeleton has no TTL cache. Players who never
+  sign in keep the localStorage save path (room does exactly this: saved
+  locally **and/or** in your account).
+- **DID vs username in claims**: the auth service now parses an optional `did`,
+  but upstream Django tokens do not issue one yet. Until kibigia adds it, the
+  browser can use claim-and-verify: a PDS record proves control of the DID and
+  the server verifies `townId`/`knot` before binding. Raw `ownerDid` request
+  fields are never authoritative. If neither proof exists, towns stay
+  unclaimed rather than silently assigned to `dev-user`.
 - **Two identity domains in one session.** kibigia's JWT `username` and the
   atproto `did` must never be conflated: cursor/presence display keeps using
   `username`, ownership uses `did`. A JWT without a `did` claim must never be
@@ -467,7 +519,6 @@ window — see risks below.)
   mirror that ordering: our server write is the "knot call", the client's
   `putRecord` is the "PDS announce".
 - Kukicha specifics: new code goes in `internal/services/atproto/` and
-  `internal/routes/atproto/` `.kuki` files (brewed `.go` committed alongside,
-  per AGENTS.md); the phase-1 storage refactor edits `storage.kuki` and
-  re-brews `storage.go`. indigo is an ordinary Go module import — usable from
-  brewed Go directly.
+  `internal/routes/atproto/` `.kuki` files (brewed `.go` is gitignored; run
+  `./scripts/brew.sh`). Phase 3 should converge on `kukicha.org/atproto` rather
+  than importing indigo directly unless that platform decision changes.

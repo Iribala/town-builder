@@ -33,6 +33,7 @@ func writeRaw(w: http.ResponseWriter, flusher: http.Flusher, raw: string) bool
     return true
 
 func writeEventMap(w: http.ResponseWriter, flusher: http.Flusher, event: map of string to any) bool
+    event = evt.Stamp(event)
     payload, err := json.Bytes(event)
     if err isnt empty
         log.Warn("Failed to encode SSE event: {err}")
@@ -40,11 +41,9 @@ func writeEventMap(w: http.ResponseWriter, flusher: http.Flusher, event: map of 
     return writeEvent(w, flusher, payload)
 
 func broadcastUsers()
-    town_helpers.BroadcastSSE(map of string to any{
-        "type": "users",
-        "seq": evt.NextSeq(),
-        "users": pubsub.OnlineUsers(),
-    })
+    event := evt.New(evt.EventType.Users, "", "")
+    event["users"] = pubsub.OnlineUsers()
+    town_helpers.BroadcastSSE(event)
 
 func sse(res: httphelper.Response, req: httphelper.Request)
     s := config.Current()
@@ -67,11 +66,9 @@ func sse(res: httphelper.Response, req: httphelper.Request)
 
     if w is http.Flusher as flusher
         if playerName isnt empty and not pubsub.CanConnect(playerName)
-            writeEventMap(w, flusher, map of string to any{
-                "type": "error",
-                "seq": evt.NextSeq(),
-                "message": "Connection limit reached",
-            })
+            event := evt.New(evt.EventType.Error, "", "")
+            event["message"] = "Connection limit reached"
+            writeEventMap(w, flusher, event)
             return
         defer pubsub.Disconnect(playerName)
 
@@ -81,10 +78,9 @@ func sse(res: httphelper.Response, req: httphelper.Request)
         townData, terr := town_helpers.CurrentTown()
         if terr equals empty
             writeEventMap(w, flusher, evt.Full(townData))
-        writeEventMap(w, flusher, map of string to any{
-            "type": "users",
-            "users": pubsub.OnlineUsers(),
-        })
+        event := evt.New(evt.EventType.Users, "", "")
+        event["users"] = pubsub.OnlineUsers()
+        writeEventMap(w, flusher, event)
 
         msgs, cancelSub := pubsub.Subscribe()
         if cancelSub isnt empty

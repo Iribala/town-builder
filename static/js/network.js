@@ -15,7 +15,7 @@ import {
     setCurrentTownLatitude,
     setCurrentTownLongitude
 } from './state/app-state.js';
-import { normalizeTownItems, applyTransformToObject, loadItemsWithConcurrency } from './utils/town-layout.js';
+import { normalizeTownItems, applyTransformToObject, loadItemsWithConcurrency, applySavedObjectIds } from './utils/town-layout.js';
 import { isPhysicsWasmReady, updateSpatialGrid } from './utils/physics_wasm.js';
 import { disposeObject } from './utils/disposal.js';
 
@@ -357,6 +357,9 @@ export async function saveSceneToServer(payloadFromUI) { // Argument changed
         body: JSON.stringify(payloadFromUI)
     });
     const result = await response.json();
+    // Reconcile server-minted IDs immediately so subsequent edit/delete
+    // deltas and saves use the same stable identities.
+    applySavedObjectIds(placedObjects, result.ids);
     // Persist returned town_id for future updates
     if (result.town_id) {
         setCurrentTownId(result.town_id);

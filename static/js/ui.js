@@ -22,7 +22,7 @@ import {
     getCurrentTownImage,
     setCurrentTownName
 } from './state/app-state.js';
-import { normalizeTownItems, applyTransformToObject, loadItemsWithConcurrency } from './utils/town-layout.js';
+import { normalizeTownItems, applyTransformToObject, loadItemsWithConcurrency, buildSaveItems } from './utils/town-layout.js';
 import { getAtprotoDid, writeTownRecord } from './atproto.js';
 let currentMode = 'place';
 
@@ -386,13 +386,7 @@ async function onClearScene() {
 
 async function onSaveScene() {
     try {
-        const sceneDataArray = placedObjects.map(obj => ({
-            category: obj.userData.category,
-            modelName: obj.userData.modelName,
-            position: obj.position.toArray(),
-            rotation: [obj.rotation.x, obj.rotation.y, obj.rotation.z],
-            scale: obj.scale.toArray()
-        }));
+        const sceneDataArray = buildSaveItems(placedObjects);
 
         const townNameDisplay = document.getElementById('town-name-display');
         const currentTownName = townNameDisplay ? townNameDisplay.textContent : "Unnamed Town";

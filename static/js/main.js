@@ -11,9 +11,8 @@ import { normalizeTownItems, applyTransformToObject, loadItemsWithConcurrency } 
 import {
     setMyName,
     getCurrentTownId,
-    setBasePath,
-    setToken,
-    getBasePath
+    getBasePath,
+    applyServerEmbed
 } from './state/app-state.js';
 import { isMobile } from './utils/device-detect.js';
 import mobileUI from './mobile/mobile-ui.js';
@@ -75,8 +74,7 @@ if (!userName) {
 setMyName(userName);
 
 // Restore base path / auth token embedded by the server template.
-if (window.__BASE_PATH) setBasePath(window.__BASE_PATH);
-if (window.__TOKEN) setToken(window.__TOKEN);
+applyServerEmbed(window);
 // Handle an ATProto OAuth callback if present.
 handleAtprotoCallback().catch(() => {});
 

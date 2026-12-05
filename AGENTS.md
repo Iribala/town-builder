@@ -4,7 +4,7 @@ title: AGENTS.md — town-builder repository guide
 description: Architecture, commands, and WASM build constraints for agents working in town-builder.
 tags: [agents, conventions, kukicha, webgl2, wasm, town-builder, multiplayer]
 generated: { by: antigravity/gemini-3.8-flash, at: 2026-09-26T12:55:00-04:00 }
-verified: 2026-11-11
+verified: 2026-12-05
 stale_after: 2026-12-26T00:00:00Z
 status: stable
 sources:
@@ -18,6 +18,15 @@ sources:
 ## Commands
 
 ```bash
+# Extract the Kukicha standard library (fresh checkout or compiler upgrade)
+kukicha init
+
+# Install Go dependencies
+go mod download
+
+# Transpile .kuki sources (fresh checkout and after editing .kuki files)
+./scripts/brew.sh
+
 # Type check all packages
 kukicha check ./...
 
@@ -30,22 +39,24 @@ kukicha fmt -w .
 # Build WASM game module (WASM target required due to syscall/js)
 GOOS=js GOARCH=wasm kukicha build .
 
-# Install Go dependencies
-go mod download
-
-# Development server (port 5001)
-go run ./cmd/server
-# or
+# Development server (brew + go run, port 5001)
 ./scripts/dev.sh
+# or, after ./scripts/brew.sh:
+go run ./cmd/server
 
-# Production server (compiled binary)
+# Production server (brew + build bin/town-server + exec)
 ./scripts/prod.sh
 
-# Run all tests
+# Run all Go tests (brew first on a fresh checkout / after .kuki edits)
 go test ./...
 
 # Run a single test
-go test ./internal/routes/town/... -run TestSaveTownPatches
+go test ./internal/routes/town/... -run TestSaveWithTownIdPatches
+
+# Frontend JavaScript tests (node:test)
+./scripts/test-js.sh
+# or:
+node --test tests/js/*.test.cjs
 
 # Rebuild physics WASM (only after editing physics_wasm.kuki)
 kukicha brew --stdout --build-tag "js && wasm" physics_wasm.kuki > physics_wasm.go
@@ -76,8 +87,8 @@ multiplayer**, and the degraded mode is silent:
 
 Town Builder is a real-time multiplayer 3D town builder. Three layers communicate:
 
-- **Backend** – Kukicha (transpiled to Go, `net/http.ServeMux` + Go 1.22 method patterns) following a strict `Routes → Services → Storage` layering. Routes handle HTTP; services hold all business logic; `internal/storage/` abstracts Redis (primary) with an in-memory map fallback when Redis is unavailable. **Route packages must not import `internal/storage`** — town-document access goes through `services/town_helpers` (`CurrentTown`, `SaveTown`, `SaveAndBroadcast`), ownership rules through `AuthorizeDjangoTown`/`ClaimTownIfUnowned`, and package-specific reads through their own service (`snapsvc.RestoreSnapshot`, `terrainsvc.CachedTile`, `histsvc`, …). Two deliberate adapter exceptions: `routes/events` (the SSE stream consumes raw `pubsub` payloads and owns connection presence) and `routes/health` (infrastructure diagnostics: Redis ping, backend name, SSE client count). Test files may still use `storage.SetClient`/`ResetMemory` for setup. Sources live in `*.kuki` files; `./scripts/brew.sh` (run automatically by the dev/prod scripts) writes gitignored `.go` files next to them for `go test` / `go build`.
-- **Frontend** – Vanilla JavaScript (no framework) + a hand-written WebGL2 renderer (`static/js/webgl2/` — `glmath.js`, `three-shim.js`, `gltf-min.js`; ~24 KB gzip). `three-shim.js` is a drop-in for the three.js surface the app uses; first-party modules import it by relative path. `static/js/scene.js` is the central orchestrator; `static/js/ui.js` handles DOM events; `static/js/network.js` manages SSE reconnection. Overlay UI styling lives in `static/css/app.css` (design system, loaded after Oat and before `static/css/mobile.css`).
+- **Backend** – Kukicha (transpiled to Go, `net/http.ServeMux` + Go 1.22 method patterns) following a strict `Routes → Services → Storage` layering. Routes handle HTTP; services hold all business logic; `internal/storage/` abstracts Redis (primary) with an in-memory map fallback when Redis is unavailable. **Route packages must not import `internal/storage`** — town-document access goes through `services/town_helpers` (`CurrentTown`, `SaveTown`, `SaveAndBroadcast`), ownership rules through `AuthorizeDjangoTown`/`ClaimTownIfUnowned`, and package-specific reads through their own service (`snapsvc.RestoreSnapshot`, `terrainsvc.CachedTile`, `histsvc`, …). Two deliberate adapter exceptions: `routes/events` (the SSE stream consumes raw `pubsub` payloads and owns connection presence) and `routes/health` (infrastructure diagnostics: Redis ping, backend name, SSE client count). Test files may still use `storage.SetClient`/`ResetMemory` for setup. Sources live in `*.kuki` files; `./scripts/brew.sh` (run automatically by the dev/prod scripts) writes gitignored `.go` files next to them for `go test` / `go build`. Town saves preserve stable IDs (the UI sends `client_id`, the server returns `{client_id, id}` mappings), and `events.New`/`events.Full`/`events.Stamp` give every SSE event `seq` plus user or explicit-system `actor`/`did` metadata.
+- **Frontend** – Vanilla JavaScript (no framework) + a hand-written WebGL2 renderer (`static/js/webgl2/` — `glmath.js`, `three-shim.js`, `gltf-min.js`; ~24 KB gzip). `three-shim.js` is a drop-in for the three.js surface the app uses; first-party modules import it by relative path. `static/js/scene.js` is the central orchestrator; `static/js/ui.js` handles DOM events; `static/js/network.js` manages SSE reconnection, reconciles `full` snapshots and deltas by stable ID, and applies server-minted IDs returned by save. Overlay UI styling lives in `static/css/app.css` (design system, loaded after Oat and before `static/css/mobile.css`).
 - **Physics WASM** – `physics_wasm.kuki` brews to `physics_wasm.go` and compiles to `static/wasm/physics_greentea.wasm`. Exposes a spatial-grid collision system and car physics as global JS functions (`wasmUpdateSpatialGrid`, `wasmCheckCollision`, `wasmBatchCheckCollisions`, `wasmUpdateCarPhysics`, etc.). WASM loading is non-critical; the app degrades gracefully if it fails.
 
 **Multiplayer flow:** client POST → backend saves to Redis → publishes to Redis Pub/Sub channel `town_events` → SSE endpoint (`GET /events`) fans out to connected clients.
@@ -108,33 +119,42 @@ Pointers from the overlay-UI "glass" redesign (November 2026) and the Oat UI mig
 
 ## Key Conventions
 
+- **Multi-town status (audited 2026-12-05):** keyed `town_data:<townID>` storage and `town_owner:<townID>` helpers exist, but most runtime routes still call `town_helpers.CurrentTown()` and therefore operate on the legacy global `""` document. Do not assume two town IDs are isolated until Workstream 2 in `docs/plans/actionable-plan.md` lands.
+
 ### Layout data normalization
-Town data arrives in two shapes (map-of-categories or list-of-objects). Always pass it through `internal/normalization.NormalizeLayoutData()` before use. The canonical category list lives in `internal/normalization.Categories`.
+Town data arrives in two shapes (map-of-categories or list-of-objects). Always pass it through `internal/normalization.Normalize()` before use. The canonical category list lives in `internal/normalization.Categories`.
 
 ### Adding a new API endpoint
-1. Define request/response types in `internal/models/schemas.kuki`.
+1. Add request/response types under `internal/models/` only when the endpoint needs reusable typed schemas. That package does not exist yet; current routes commonly validate `map of string to any` payloads locally.
 2. Implement logic in a new `internal/services/<name>/<name>.kuki`.
 3. Create route handler in `internal/routes/<name>/<name>.kuki`.
 4. Register the route in `internal/routes/router/router.kuki`.
 
-After editing any `.kuki` file, brew the `.go` next to it (see `docs/plans/kukicha-port.md` "Build pipeline" section).
+After editing any `.kuki` file, run `./scripts/brew.sh` (or `kukicha brew <dir>`) to regenerate the gitignored `.go` files before `go test` / `go build`.
 
 ### Configuration
 `internal/config/config.kuki` reads settings from the process environment via `env.GetOr`/`env.GetBoolOrDefault` (`os.Getenv` under the hood). The server loads `.env` at startup: `cmd/server/main()` calls `config.LoadEnvFile(".env")` before `config.Load()`. The loader parses `KEY=VALUE` lines (skips `#` comments/blank lines, strips surrounding quotes, splits on the first `=`) and `os.Setenv`s each — **without overriding variables already in the environment** (shell/container wins; `.env` only fills gaps, like `godotenv.Load`). So real env vars (e.g. Kubernetes-injected secrets) always take precedence. `config.Load()` itself stays a pure reader so `config.SetForTest` tests are unaffected. Key variables:
 - `DISABLE_JWT_AUTH=true` – bypass auth in development/tests.
 - `JWT_SECRET_KEY` – required when `DISABLE_JWT_AUTH` is not `true` (the server FATALs otherwise).
+- `ALLOWED_HOSTS` – comma-separated Host-header allowlist; required in production (the server refuses to boot without it).
 - `ALLOWED_ORIGINS` – comma-separated CORS origins; defaults to localhost in development if empty.
+- `ALLOWED_DOMAINS` – comma-separated outbound Django/Kibigia host allowlist (`settings.AllowedApiDomains`).
+- `TOWN_API_URL` / `TOWN_API_JWT_TOKEN` – external Django town API endpoint and service token.
+- `KIBIGIA_EXCHANGE_URL` / `KIBIGIA_EXCHANGE_SECRET` – auth-code exchange endpoint and shared secret.
+- `REDIS_URL` – Redis connection URL (default `redis://localhost:6379/0`).
 - `ROOT_PATH` – reverse-proxy path prefix for template URL generation.
+
+The server listens on `:5001` in both development and production.
 
 ### Security utilities
 Use `internal/utils/security/` for any new file path operations (path-traversal prevention) or outbound HTTP calls (SSRF prevention). Allowed external domains are controlled by `settings.AllowedApiDomains`.
 
 ### Testing
-- Tests live next to their subject as `<name>_test.kuki` (brewed to `<name>_test.go`); run with `go test ./internal/...`.
+- Tests live next to their subject as `<name>_test.kuki` (brewed to `<name>_test.go`); run `./scripts/brew.sh` after source edits, then `go test ./...` (or a package such as `go test ./internal/routes/town/...`).
 - `config.SetForTest(s)` injects settings; `storage.SetClient(empty)` + `storage.ResetMemory()` give a clean in-memory store.
 - `httptest.NewServer` against `router.NewMux()` is the standard pattern for route integration tests.
 - Mock external Django API calls with `httptest.NewServer` returning canned JSON.
-- Frontend JS tests are `node:test` files in `tests/js/` (`*.test.cjs`); run with `./scripts/test-js.sh` (or `node --test tests/js/`). They evaluate the real ES-module sources in a `node:vm` sandbox with stubbed DOM/rendering dependencies, so no browser or bundler is needed. Adding an import to `static/js/network.js` or `static/js/utils/town-layout.js` requires a matching stub in `createHarness()`.
+- Frontend JS tests are `node:test` files in `tests/js/` (`*.test.cjs`); run with `./scripts/test-js.sh` (or `node --test tests/js/*.test.cjs`). They evaluate the real ES-module sources in a `node:vm` sandbox with stubbed DOM/rendering dependencies, so no browser or bundler is needed. Adding an import to `static/js/network.js` or `static/js/utils/town-layout.js` requires a matching stub in `createHarness()`.
 - The WebGL2 renderer suites (`tests/js/webgl2-*.test.cjs`) pin the shim's math to characterization fixtures in `tests/js/fixtures/` (AABB per asset; Euler/quaternion grids + lookAt) generated from the deleted Three.js r181 before the 2026-11 flip-over. Regenerate only if the shim's math intentionally changes — the fixtures are baselines, not targets to move.
 - **No automated browser/3D-layer screenshot tests exist yet** — visual regressions are caught by manual Chrome checks (the headless check loop below). Automated screenshot CI is pending.
 

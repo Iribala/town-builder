@@ -1,5 +1,12 @@
 # Place-grounded towns — research & plan
 
+> **Status note (2026-12-05):** This is background research, not the current
+> execution checklist. Use [`actionable-plan.md`](./actionable-plan.md) for
+> verified status and sequencing. SSE delta application has landed, but stable
+> IDs do not yet survive UI saves, most runtime routes still use the legacy
+> global town, and the terrain service/route are not yet connected to an OSM
+> renderer.
+
 Notes from a teardown of [worldstrike.fun](https://worldstrike.fun/) (production JS
 bundle, stylesheet, `credits.html`, and live API responses), filtered through what
 this repo is actually trying to be. Cross-reference:
@@ -72,7 +79,7 @@ approximations. The `.js.map` returns 404.
 | Geometry-derived stable IDs + seeded procedural detail | **Steal the principle** | We already have server IDs + snapshots. The portable insight: a snapshot carries `{id, model, transform}` + `town_id` + geo, and **everything else regenerates from pointers** — ground, sky, basemap, display names. No meshes in the blob. This is what makes a PDS snapshot restorable on another host. |
 | Single shared GL context via MapLibre custom layers | **Probably skip** | Elegant, but forces a MapLibre camera on a free-placement editor. Metre-anchored local frame (`1/cosh(y/(R/2π))` = `1/cos(lat)` scale correction) + separate 2D inset is the pragmatic version. |
 | WebSocket @ 30 Hz, prediction, interpolation | **Only steal `seq` + `actor`** | Wrong consistency model: our edits are discrete, atomic, audited (batch/history/undo) and about to be owner-gated by DID. Keep SSE. |
-| Granular `edit`/`delete`/`driver`/`name` SSE deltas | **Steal — already half-built** | Backend emits them (`internal/events/events.kuki` defines the enum; town/buildings routes broadcast them). The frontend ignored them — see "Phase 0" below. Fixed alongside this plan. |
+| Granular `edit`/`delete`/`driver`/`name` SSE deltas | **Steal — frontend now applies them** | Backend emits them and `network.js` applies them with `full` reconciliation. Remaining work is uniform `actor`/`did` attribution and a stable-ID save round-trip. World Strike's `seq` remains useful; keep SSE rather than adopting its game-state protocol. |
 | Shareable deep links + read-only view | **Steal for Phase 2** | `?town_id=84&snapshot=<id>` → static render from snapshot + basemap; no SSE, no presence, no Redis writes. Exactly the atproto plan's spectator/gallery requirement. |
 | `drift:*` localStorage prefs | **Steal** | Direct precedent for atproto's "Play without login must stay available (progress in localStorage)". |
 | Real daylight from lat/long + time | **Cheap win, low priority** | "The real sky over this place right now" is a strong legibility cue, but `category_status.js` already drives visual state and must stay dominant. |
@@ -80,7 +87,7 @@ approximations. The `.js.map` returns 404.
 | ODbL attribution chain + credits page | **Non-negotiable** | Visible in the UI, not just the README. For a public atproto record, declare data provenance explicitly — "the record is a claim" extends to where its geometry came from. |
 | City picker, geolocation, deploy dialog | **Reject** | `town_id` is the anchor; kibigia already chose the place before the iframe loads. |
 | Destruction/damage, leaderboards, polls, tags, combat, "sinking" | **Reject** | Game mechanics. Drive mode is a minor inspection feature here. |
-| One global persistent world | **Inverted** | World Strike works *because* it has one world. Our #1 blocker is the opposite: `const townKey = "town_data"` (`internal/storage/storage.kuki:13`) forces a single global town. |
+| One global persistent world | **Inverted** | World Strike works *because* it has one world. Keyed `town_data:<townID>` helpers now exist, but most runtime routes still call `CurrentTown()` → `storage.Get("")`; finishing the per-town data plane remains the #1 architectural blocker. |
 
 ## Mapping onto the atproto roadmap
 
@@ -113,9 +120,10 @@ this way (seeded rubble from a stable building ID, no mesh storage).
 
 ## New phase: ground the town in its real place
 
-Not currently in any plan. Use the Django geo fields to fetch a small OSM
-footprint/water/road context, render it as an immutable backdrop, and add visible
-attribution.
+This research proposed the terrain work that is now Workstream 3 in
+[`actionable-plan.md`](./actionable-plan.md). Use the Django geo fields to fetch
+a small OSM footprint/water/road context, render it as an immutable backdrop,
+and add visible attribution.
 
 Suggested shape, following the repo's `routes → services → storage` rule:
 
@@ -145,25 +153,21 @@ Design questions to settle before building:
 - **Attribution and derived-data licensing.** OSM/ODbL requires visible credit;
   if a public atproto record references derived geometry, say so in the record.
 
-## Known gap exposed by the delta work
+## Stable-ID gap closed by the correctness foundation
 
-`POST /api/town/save` (`internal/routes/town/town.kuki:104`) normalizes the
-UI's array of `{category, modelName, position, rotation, scale}` but **does not
-assign IDs**. Only the programmatic `/api/buildings` path (`newID()` in
-`internal/routes/buildings/buildings.kuki:43`) generates them. Consequences:
+`POST /api/town/save` previously minted IDs during normalization, but the UI
+save mapper omitted `id` and the response returned no canonical IDs. The
+correctness foundation (2026-12-05) closed the round-trip:
 
-- `broadcastSceneUpdate()` in `network.js` no-ops for UI-placed objects
-  (`eventData.id` is undefined).
-- A `full` SSE snapshot with no IDs cannot be reconciled incrementally — the
-  old `loadTownData()` would **duplicate every object** on every client on every
-  save.
+- `buildSaveItems()` sends existing IDs and a per-session `client_id`.
+- The save route calls the same `normalization.EnsureID` rule, strips the
+  temporary client key, and returns `{client_id, id}` mappings.
+- `saveSceneToServer()` stamps those IDs onto local objects immediately, so the
+  subsequent `full` broadcast and later `edit`/`delete` deltas use stable
+  identity.
 
-`network.js` now handles this with index-based reconciliation (transform-only
-update when the scene shape matches, full rebuild when it does not). The durable
-fix is to **assign IDs on save** (server-side, or client-generated UUIDs echoed
-back), which unlocks true incremental sync and makes every placement
-attributable — a prerequisite for Phase 4's DID-gated ACLs. Track this as a
-Phase 0/1 item.
+Server and JS regressions cover `save → ID mapping → full broadcast` without
+reloads, duplication, or ID churn.
 
 ## Deliberately not porting
 
@@ -184,15 +188,21 @@ Phase 0/1 item.
 - [x] Teardown of worldstrike.fun JS/OSM pipeline and live API shapes. *(this doc)*
 - [x] Phase 0: apply `edit`/`delete`/`driver`/`name` SSE deltas; reconcile `full`
       snapshots without duplicating id-less objects. *(network.js)*
-- [ ] Phase 0: `window.__TOKEN` → `setToken()`, `auth_token` cookie, `UserInfo.Did`.
-- [ ] Phase 0: `seq` + `actor`/`did` on the SSE envelope (prereq for Phase 4 ACLs).
-- [ ] Phase 0/1: assign stable IDs on `POST /api/town/save`; echo them to clients.
-- [ ] Phase 1: per-town storage keys + `town_owner` index.
-- [ ] Phase 1: enrich `/healthz` with SSE/pub-sub/snapshot metrics.
-- [ ] Phase 2: atcute OAuth, `org.kibigia.town` records, gallery endpoints.
+- [x] Phase 0: `window.__TOKEN` → `setToken()`, HttpOnly `auth_token` cookie,
+      `UserInfo.Did`, plus boot/cookie/DID regressions.
+- [x] Phase 0: `seq` + `actor`/`did` on the SSE envelope (prereq for Phase 4 ACLs).
+- [x] Phase 0/1: assign stable IDs on `POST /api/town/save`; echo them to clients
+      via a client-keyed ID mapping and preserve them across later saves.
+- [~] Phase 1: per-town storage keys + `town_owner` index.
+      *(helpers exist; most runtime reads/writes still use global `""`)*
+- [~] Phase 1: enrich `/healthz` with SSE/pub-sub/snapshot metrics.
+      *(backend/presence count exists; real connection count, lag, and snapshots remain open)*
+- [~] Phase 2: atcute OAuth, `org.kibigia.town` records, gallery endpoints.
+      *(scaffolds only; browser OAuth and record writes are nonfunctional)*
 - [ ] Phase 2: read-only spectator render + shareable snapshot URLs + localStorage
       for anonymous editing.
-- [ ] New phase: terrain service + route + immutable OSM backdrop + attribution.
+- [~] New phase: terrain service + route + immutable OSM backdrop + attribution.
+      *(service/route/footer exist; frontend OSM rendering and tests remain open)*
 - [ ] New phase: decide existing/proposed layer split and geographic spatial
       query semantics.
 - [ ] Phase 3: snapshot = state delta + `town_id` + geo; regenerate everything else.

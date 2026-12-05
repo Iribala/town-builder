@@ -10,6 +10,7 @@ import "strconv"
 import "testing"
 
 import "github.com/Iribala/town-builder/internal/config"
+import "github.com/Iribala/town-builder/internal/events"
 import "github.com/Iribala/town-builder/internal/middleware/bodylimit"
 import "github.com/Iribala/town-builder/internal/routes/router"
 import "github.com/Iribala/town-builder/internal/storage"
@@ -118,3 +119,24 @@ func TestBatchAtLimitAccepted(t: reference testing.T)
         "operations": ops,
     })
     test.AssertNotEqual(t, status, 400)
+
+var capturedEvent: map of string to any
+
+func captureEvent(event: map of string to any)
+    capturedEvent = event
+
+func TestBatchBroadcastEnvelope(t: reference testing.T)
+    setupLimits(10 * 1024 * 1024, 100)
+    capturedEvent = empty map of string to any
+    events.SetObserverForTest(captureEvent)
+    defer events.SetObserverForTest(empty)
+    handler := bodylimit.Wrap(router.NewMux())
+    ops := list of any{buildOp(1)}
+
+    status, _ := do(handler, "POST", "/api/batch/operations", map of string to any{
+        "operations": ops,
+    })
+    test.AssertEqual(t, status, 200)
+    test.AssertEqual(t, capturedEvent["type"], "full")
+    test.AssertEqual(t, capturedEvent["actor"], "dev-user")
+    test.AssertEqual(t, capturedEvent["did"], "")

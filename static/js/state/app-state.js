@@ -187,3 +187,10 @@ export function setToken(token) {
     appState.token = token;
 }
 
+/** Apply the server-embedded globals before authenticated boot work starts. */
+export function applyServerEmbed(embed) {
+    if (!embed) return;
+    if (embed.__BASE_PATH) setBasePath(embed.__BASE_PATH);
+    if (embed.__TOKEN) setToken(embed.__TOKEN);
+}
+

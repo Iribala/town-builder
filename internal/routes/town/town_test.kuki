@@ -283,3 +283,68 @@ func TestEditNonexistentReturns404(t: reference testing.T)
         "position": map of string to any{"x": 1, "y": 2, "z": 3},
     })
     test.AssertEqual(t, status, 404)
+
+func TestSaveReturnsStableIDMapping(t: reference testing.T)
+    srv := httptest.NewServer(func(w: http.ResponseWriter, r: reference http.Request)
+        w.WriteHeader(200)
+        w.Write(`{"id": 42}` as list of byte) onerr discard
+    )
+    defer srv.Close()
+    setup(t, srv.URL + "/")
+    mux := newRouter()
+
+    status, body := doJSON(mux, "POST", "/api/town/save", map of string to any{
+        "data": list of any{
+            map of string to any{
+                "client_id": "local-a",
+                "category": "buildings",
+                "model": "house.glb",
+                "position": map of string to any{"x": 1.0, "y": 0.0, "z": 2.0},
+            },
+        },
+        "town_id": 42,
+        "townName": "Springfield",
+    })
+    test.AssertEqual(t, status, 200)
+
+    savedID := ""
+    if body["ids"] is list of any as ids
+        test.AssertEqual(t, len(ids), 1)
+        if ids[0] is map of string to any as mapping
+            test.AssertEqual(t, mapping["client_id"], "local-a")
+            if mapping["id"] is string as id
+                savedID = id
+    test.AssertTrue(t, savedID isnt empty)
+
+    stored, gerr := storage.Get("42")
+    test.AssertNoError(t, gerr)
+    if stored["buildings"] is list of any as buildings
+        test.AssertEqual(t, len(buildings), 1)
+        if buildings[0] is map of string to any as building
+            test.AssertEqual(t, building["id"], savedID)
+            _, leakedClient := building["client_id"]
+            test.AssertFalse(t, leakedClient)
+    else
+        test.AssertTrue(t, false)
+
+    # A second save echoes the stable ID instead of minting a replacement.
+    status, body = doJSON(mux, "POST", "/api/town/save", map of string to any{
+        "data": list of any{
+            map of string to any{
+                "client_id": "local-a",
+                "id": savedID,
+                "category": "buildings",
+                "model": "house.glb",
+            },
+        },
+        "town_id": 42,
+        "townName": "Springfield",
+    })
+    test.AssertEqual(t, status, 200)
+    if body["ids"] is list of any as ids
+        if ids[0] is map of string to any as mapping
+            test.AssertEqual(t, mapping["id"], savedID)
+        else
+            test.AssertTrue(t, false)
+    else
+        test.AssertTrue(t, false)

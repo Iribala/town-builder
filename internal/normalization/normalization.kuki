@@ -21,24 +21,29 @@ var Categories = list of string{
 # (and tests) that reference normalization.Vec3.
 type Vec3 = object.Vec3
 
+# EnsureID returns an existing non-empty string ID or mints and stores one.
+# Callers that need to return IDs before full normalization (for example the
+# save route's client-id mapping) can use the same identity rule.
+func EnsureID(item: map of string to any) string
+    idVal, hasID := item["id"]
+    if hasID
+        if idVal is string as sid
+            if sid isnt empty
+                return sid
+    raw, err := crypto.RandomToken(8)
+    if err isnt empty
+        item["id"] = "obj_00000000"
+        return "obj_00000000"
+    id := "obj_" + raw[:8]
+    item["id"] = id
+    return id
+
 func normalizeObject(item: map of string to any, category: string) map of string to any
     out := maps.Merge(item)
     out["category"] = category
     # Stable server-assigned IDs: preserve an existing non-empty id, otherwise
     # mint one so saves can be reconciled incrementally across clients.
-    idVal, hasID := out["id"]
-    assignID := false
-    if not hasID
-        assignID = true
-    else if idVal is string as sid
-        if sid is empty
-            assignID = true
-    if assignID
-        raw, err := crypto.RandomToken(8)
-        if err isnt empty
-            out["id"] = "obj_00000000"
-        else
-            out["id"] = "obj_" + raw[:8]
+    _id := EnsureID(out)
     model, hasModel := item["model"]
     if not hasModel or cast.IsNil(model)
         if alt, ok := item["modelName"]; ok

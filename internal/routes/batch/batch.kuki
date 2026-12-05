@@ -9,7 +9,7 @@ import "github.com/Iribala/town-builder/internal/routes/common"
 import "github.com/Iribala/town-builder/internal/services/batch" as batchsvc
 
 func executeOps(response: httphelper.Response, request: httphelper.Request)
-    _, ok := common.CurrentUser(response, request)
+    u, ok := common.CurrentUser(response, request)
     if not ok
         return
     body := empty map of string to any
@@ -40,7 +40,7 @@ func executeOps(response: httphelper.Response, request: httphelper.Request)
         if v, vok := body["check_required_fields"]; vok
             if v is bool as b
                 checkRequired = b
-        results, successful, failed := batchsvc.ExecuteOperations(ops, checkRequired)
+        results, successful, failed := batchsvc.ExecuteOperations(ops, checkRequired, u.Username, u.Did)
         status := "success"
         if failed > 0
             status = "partial"

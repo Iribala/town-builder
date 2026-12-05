@@ -222,7 +222,7 @@ func executeSingle(townData: map of string to any, op: map of string to any, val
         default
             return opResult(false, opType, "Unknown operation type: {opType}", empty)
 
-func ExecuteOperations(operations: list of map of string to any, validate: bool) (list of map of string to any, int, int)
+func ExecuteOperations(operations: list of map of string to any, validate: bool, actor: string = "", did: string = "") (list of map of string to any, int, int)
     batchLock.Lock()
     defer batchLock.Unlock()
     results := empty list of map of string to any
@@ -254,7 +254,7 @@ func ExecuteOperations(operations: list of map of string to any, validate: bool)
         for k, v in canonical
             if not strpkg.HasPrefix(k, "_")
                 broadcastData[k] = v
-        serr := town_helpers.SaveAndBroadcast("", canonical, evt.Full(broadcastData))
+        serr := town_helpers.SaveAndBroadcast("", canonical, evt.Full(broadcastData, actor, did))
         if serr isnt empty
             log.Warn("Batch save failed: {serr}")
         _, herr := history.AddEntry("batch", "", "", originalTownData, canonical)

@@ -1,5 +1,12 @@
 # Kukicha port plan
 
+> **Status: complete; retained as a historical migration record.** Do not use
+> the stage checklist below as the current product roadmap; use
+> [`actionable-plan.md`](./actionable-plan.md). The original decision to commit
+> brewed `.go` files was later reversed: all brewed Go files are now gitignored
+> build artifacts, so run `./scripts/brew.sh` before `go test` / `go build`.
+> The old Docker/README/script follow-ups have also been completed.
+
 Port the non-JS parts of Town Builder (Python/FastAPI backend, Go WASM) to Kukicha. Frontend (`static/js/`) stays untouched.
 
 ## Decisions (user-confirmed)
@@ -9,7 +16,9 @@ Port the non-JS parts of Town Builder (Python/FastAPI backend, Go WASM) to Kukic
 - Middleware: CORS + body-limit written ourselves; `stdlib/http.SecureHeaders` / `WithCSRF` for the rest.
 - Templates: Jinja2 → `stdlib/template` (or `stdlib/html` Fragment components).
 - Keep `tests/` (Python) and `pyproject.toml` during transition — hard-cutover later.
-- Brewed `.go` files **are committed** alongside `.kuki` sources so `go test` works without a build step.
+- Brewed `.go` files **were originally committed** alongside `.kuki` sources so
+  `go test` worked without a build step. **Current policy (superseded):** brewed
+  `.go` files are gitignored; run `./scripts/brew.sh` first.
 - `.kukicha/` (extracted stdlib) is **gitignored** — re-runnable via `kukicha init`.
 
 ## Target layout
@@ -133,10 +142,10 @@ Translate `physics_wasm.go` → `physics_wasm.kuki`. Mostly mechanical (`&&` →
 - `scripts/dev.sh` → `go run ./cmd/server`; `scripts/prod.sh` → builds `bin/town-server` and execs it; `scripts/setup.sh` → Go + Kukicha + Redis checks; `scripts/clean.sh` → Go caches + bin/ + .kukicha/.
 - `CLAUDE.md`, `AGENTS.md`, `docs/ARCHITECTURE.md`, `.claude/commands/dev.md|prod.md|add-model.md` rewritten for the Kukicha stack.
 
-Deferred (revisit later):
-- `Dockerfile` — still Python/uvicorn-based; needs port to Go multi-stage build.
-- `README.md` and `CONTRIBUTING.md` — still reference uv / FastAPI / pytest.
-- `scripts/README.md` — likely needs a refresh to match the new script bodies.
+Deferred items from the original cutover, **all resolved by 2026-12-05**:
+- `Dockerfile` — now a Go/Kukicha multi-stage build.
+- `README.md` / `CONTRIBUTING.md` — no longer describe the Python/FastAPI stack.
+- `scripts/README.md` — refreshed for the Go/Kukicha scripts.
 
 ## Build pipeline
 

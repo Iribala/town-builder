@@ -1,0 +1,125 @@
+petiole auth_test
+
+import "bufio"
+import "context"
+import "net/http"
+import "net/http/httptest"
+import "stdlib/string" as strpkg
+import "stdlib/test"
+import "testing"
+import "time"
+
+import "github.com/Iribala/town-builder/internal/config"
+import "github.com/Iribala/town-builder/internal/routes/router"
+import "github.com/Iribala/town-builder/internal/storage"
+import "github.com/golang-jwt/jwt/v5" as jwtpkg
+
+const authRouteSecret = "test-secret-key-at-least-32-bytes-long!"
+
+func setupAuthRoute(t: reference testing.T)
+    s := reference of config.Settings{
+        DisableJwtAuth: false,
+        JwtSecretKey: authRouteSecret,
+        JwtAlgorithm: "HS256",
+        Environment: "development",
+        AllowedDomains: "localhost,127.0.0.1",
+        AllowedApiDomains: list of string{"localhost", "127.0.0.1"},
+        DataPath: t.TempDir(),
+        StaticPath: "./static",
+        TemplatesPath: "./templates",
+        ModelsPath: "./static/models",
+        MaxRequestBodyBytes: 10 * 1024 * 1024,
+        MaxSseConnectionsPerUser: 3,
+        SseKeepaliveInterval: 10 * time.Second,
+    }
+
+    config.SetForTest(s)
+    storage.SetClient(empty)
+    storage.ResetMemory()
+
+func authRouteToken(username: string, did: string) string
+    claims := jwtpkg.MapClaims{
+        "sub": username,
+        "username": username,
+        "did": did,
+        "exp": time.Now().Add(time.Hour).Unix(),
+        "iat": time.Now().Unix(),
+    }
+    tok := jwtpkg.NewWithClaims(jwtpkg.SigningMethodHS256, claims)
+    signed, err := tok.SignedString(authRouteSecret as list of byte)
+    if err isnt empty
+        return ""
+    return signed
+
+func requestWithToken(method: string, path: string, token: string) reference http.Response
+    req := httptest.NewRequest(method, path, empty)
+    if token isnt empty
+        req.Header.Set("Authorization", "Bearer " + token)
+    rec := httptest.NewRecorder()
+    router.NewMux().ServeHTTP(rec, req)
+    return rec.Result()
+
+func TestSSECookieRequiresBearer(t: reference testing.T)
+    setupAuthRoute(t)
+    resp := requestWithToken("POST", "/api/auth/sse-cookie", "")
+    test.AssertEqual(t, resp.StatusCode, 401)
+
+func TestSSECookieIsHttpOnlyAndStrict(t: reference testing.T)
+    setupAuthRoute(t)
+    token := authRouteToken("alice", "did:plc:alice")
+    resp := requestWithToken("POST", "/api/auth/sse-cookie", token)
+    test.AssertEqual(t, resp.StatusCode, 200)
+
+    cookies := resp.Cookies()
+    test.AssertEqual(t, len(cookies), 1)
+    cookie := cookies[0]
+    test.AssertEqual(t, cookie.Name, "auth_token")
+    test.AssertEqual(t, cookie.Value, token)
+    test.AssertEqual(t, cookie.Path, "/")
+    test.AssertTrue(t, cookie.HttpOnly)
+    test.AssertEqual(t, cookie.SameSite, http.SameSiteStrictMode)
+    test.AssertFalse(t, cookie.Secure)
+
+func TestEventsRejectsMissingOrInvalidCookie(t: reference testing.T)
+    setupAuthRoute(t)
+
+    req := httptest.NewRequest("GET", "/events?name=alice", empty)
+    rec := httptest.NewRecorder()
+    router.NewMux().ServeHTTP(rec, req)
+    test.AssertEqual(t, rec.Result().StatusCode, 401)
+
+    req = httptest.NewRequest("GET", "/events?name=alice", empty)
+    req.AddCookie(reference of http.Cookie{Name: "auth_token", Value: "not-a-jwt"})
+    rec = httptest.NewRecorder()
+    router.NewMux().ServeHTTP(rec, req)
+    test.AssertEqual(t, rec.Result().StatusCode, 401)
+
+func TestEventsAcceptsValidCookieAndSendsEnvelope(t: reference testing.T)
+    setupAuthRoute(t)
+    token := authRouteToken("alice", "did:plc:alice")
+    srv := httptest.NewServer(router.NewMux())
+    defer srv.Close()
+
+    ctx, cancel := context.WithCancel(context.Background())
+    defer cancel()
+    req, rerr := http.NewRequest("GET", srv.URL + "/events?name=alice", empty)
+    test.AssertNoError(t, rerr)
+    req = req.WithContext(ctx)
+    req.AddCookie(reference of http.Cookie{Name: "auth_token", Value: token})
+    client := srv.Client()
+    client.Timeout = 5 * time.Second
+    resp, derr := client.Do(req)
+    if derr isnt empty
+        test.AssertNoError(t, derr)
+        return
+    defer resp.Body.Close()
+    test.AssertEqual(t, resp.StatusCode, 200)
+
+    reader := bufio.NewReader(resp.Body)
+    line, lerr := reader.ReadString("\n" as byte)
+    test.AssertNoError(t, lerr)
+    test.AssertTrue(t, strpkg.Contains(line, `"type":"full"`))
+    test.AssertTrue(t, strpkg.Contains(line, `"actor":""`))
+    test.AssertTrue(t, strpkg.Contains(line, `"did":""`))
+    test.AssertTrue(t, strpkg.Contains(line, `"seq":`))
+    test.AssertTrue(t, strpkg.Contains(line, `"town":`))

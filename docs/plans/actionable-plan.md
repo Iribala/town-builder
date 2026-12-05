@@ -1,235 +1,410 @@
 # Actionable Roadmap — Towns on atproto + Place-Grounded
 
+**Last audited: 2026-12-05.** This is the execution checklist and current
+status source of truth. The research documents retain useful background, but
+their checkboxes and "current state" prose are historical.
+
 Combined, dependency-ordered plan merging
 [`atproto-towns.md`](./atproto-towns.md) (identity/ownership/snapshots/gallery)
 and [`place-grounded-towns.md`](./place-grounded-towns.md) (SSE delta correctness,
-per-town storage, real-place terrain, spectator view). Originals remain as
-research; this file is the **execution checklist**.
+per-town storage, real-place terrain, spectator view). Workstream 1 corresponds
+to the old Phase 0, Workstream 2 to Phase 1, Workstream 3 to Phase 1B,
+Workstream 4 to Phases 2/2.5, and Workstream 5 to Phases 3–5.
 
-Vision (one line): a persistent, identity-backed, portable 3D artifact
-representing one specific real community, co-edited by residents and AI, and
-viewable by anyone — with the town's real OSM context as an immutable
-backdrop and its edits as attributable, owner-gated operations.
+Vision: a persistent, identity-backed, portable 3D artifact representing one
+specific real community, co-edited by residents and AI, and viewable by anyone —
+with the town's real OSM context as an immutable backdrop and its edits as
+attributable, owner-gated operations.
 
-## Standing rules (from AGENTS.md / both plans)
+## Standing rules
 
-- `routes → services → storage`. New code lives in `internal/services/<name>/`,
-  `internal/routes/<name>/` (`.kuki` + brewed `.go` committed alongside).
-- Always normalize layout data via `internal/normalization.NormalizeLayoutData`.
-- Storage is Redis-primary with in-memory fallback (`storage.SetClient(empty)` +
-  `storage.ResetMemory()` in tests; `httptest.NewServer` over `router.NewMux()`).
+- `routes → services → storage`. New code lives in `internal/services/<name>/`
+  and `internal/routes/<name>/`. Sources are `.kuki`; brewed `.go` files are
+  gitignored build artifacts produced by `./scripts/brew.sh`.
+- Always normalize layout data via `internal/normalization.Normalize()` before
+  persistence or broadcast.
+- Storage is Redis-primary with in-memory fallback. Tests use
+  `storage.SetClient(empty)` + `storage.ResetMemory()` and
+  `httptest.NewServer` over `router.NewMux()`.
 - Outbound HTTP / file paths go through `internal/utils/security/` and
   `settings.AllowedApiDomains`.
 - Paths and stable IDs, not meshes, cross the wire or enter snapshots
   (reconstructibility principle).
+- Never treat a client-supplied DID as proof of ownership. Ownership comes from
+  a verified JWT claim or a verified PDS record.
+- Keep cursor/presence identity (`username`) separate from ownership identity
+  (`did`).
 
-## Status legend
-- `[x]` done (as of current `main`)
+## Status legend and verified baseline
+
+- `[x]` complete and checked against current source
+- `[~]` partially implemented; details follow the checkbox
 - `[ ]` open
-- `P?` = optional phase; ships only after its prerequisite
+- `P?` = optional; starts only after its prerequisites
 
-## Phase 0 — Auth plumbing + SSE correctness (blocker)
+Baseline checks on 2026-12-05:
 
-*Single shared foundation. Nothing else starts safely without it. Already
-partially shipped: SSE deltas + no-duplicate reconciliation landed
-(`network.js`).*
+- `go test ./...` passes.
+- `./scripts/test-js.sh` (or `node --test tests/js/*.test.cjs`) passes all 43
+  frontend tests; the script now uses an explicit glob and fails fast when no
+  test files are found.
+- Workstream 1 is complete: stable IDs survive saves, SSE envelopes carry
+  `seq` plus actor/did metadata, and auth/SSE/save regressions are covered.
+- Token boot, the HttpOnly SSE-cookie endpoint, DID-claim parsing, SSE delta
+  application, keyed-storage primitives, terrain service/route scaffolding, and
+  local ownership-index routes exist.
+- The per-town runtime data plane, real OSM rendering, browser OAuth, PDS record
+  writes, and public spectator view remain **not** complete.
 
-- [x] `static/js/`: read `window.__TOKEN` → `setToken(...)` in the boot path (main.js)
-      (`setToken` imported in `network.js` but never called); write `auth_token`
-      cookie alongside `userName` so `/events` works with JWT auth on.
-- [x] `internal/services/auth/auth.kuki`: extend `UserInfo` with `Did`; trust a
-      `did` claim on the JWT as identity when present.
-- [x] Put `seq` + `actor`/`did` on the SSE envelope (events.kuki + routes).
-- [x] Assign stable IDs in normalization/save (server-side mint when missing).
-- [x] Apply `edit`/`delete`/`driver`/`name` SSE deltas + reconcile `full`
-      without duplicating id-less objects (`static/js/network.js`).
-- [ ] Tests: route integration for cookie/`Did` parsing; SSE envelope fields;
-      save-with-IDs round-trip.
+## Workstream 1 — correctness and test foundation
 
-Acceptance: a signed-in user with real JWT auth enabled can load, edit, and
-see SSE updates without 401s; every broadcast carries `seq` + `actor`.
+*Old Phase 0. Do this first: later ACL, attribution, and ownership work depends
+on stable object identity and trustworthy event metadata.*
 
-## Phase 1 — Per-town storage + observability
+### 1.1 Repair the frontend test entry point — complete
 
-*Unblocks N towns coexisting; replaces the global `townKey = "town_data"`
-const. Prereq for linking (Phase 2) and terrain caching.*
+- [x] `scripts/test-js.sh` now passes `tests/js/*.test.cjs` instead of
+      `tests/js/`.
+- [x] `AGENTS.md`, `README.md`, `scripts/README.md`, and this plan use the same
+      working command.
+- [x] The script enables `nullglob` and exits non-zero when no test files are
+      discovered, so CI cannot silently run an empty suite.
 
-- [x] `internal/storage/storage.kuki`: keyed `town_data:<townID>` (+ legacy global
-      for empty id) and in-memory/Redis `town_owner:<townID> → did` helpers.
-- [ ] Routes: `GET /api/towns/mine` (by `Authorization:` holder) and
-      `GET /api/towns/by-owner/{did}`, falling through to
-      `django_client.SearchTownByName` for legacy towns.
-- [ ] Enrich `/healthz` (`internal/routes/health/...`) with SSE client count,
-      pub/sub lag, snapshot count (cheap win; useful for k8s/.gov).
-- [ ] Tests: multi-town isolation (storage unit tests); route tests with
-      `SetForTest` + in-memory store.
+### 1.2 Make stable IDs survive the UI save round-trip — complete
 
-Acceptance: two different `town_id`s never share state; `/healthz` reports
-counts; legacy global town still readable.
+Implemented: `buildSaveItems()` sends existing `userData.id` values plus a
+stable per-session `client_id`. The save route assigns/preserves IDs with
+`normalization.EnsureID`, strips the temporary client key, and returns an
+additive `ids: [{client_id, id}]` mapping. `saveSceneToServer` applies that
+mapping immediately, so a subsequent `full` broadcast matches objects by server
+ID rather than array position.
 
-## Phase 1B — Ground the town in its real place (terrain backdrop)
+- [x] Include the existing `userData.id` in every object sent by `onSaveScene`.
+- [x] Preserve supplied IDs during normalization; mint only when an ID is absent.
+- [x] Return the explicit ID mapping from `/api/town/save`.
+- [x] Reconcile returned IDs onto local `placedObjects` immediately after save.
+- [x] Ensure the `full` broadcast and subsequent saves use those same IDs.
+- [x] Server save-with-IDs round-trip and JS
+      `save → response → full broadcast` regressions prove no duplication or ID
+      churn.
 
-*Optional product track; can run parallel to Phase 2 after Phase 1 storage. The
-OSM backdrop is derived data, not snapshot data (keeps PDS blobs small).*
+### 1.3 Complete and test the SSE envelope — complete
 
-- [x] `internal/services/terrain/`: Web Mercator `TileXY` + allowlisted
-      `FetchTile` with Redis/memory cache and `SchemaVersion`.
-- [x] `internal/routes/terrain/`: `GET /api/terrain/{z}/{x}/{y}` with
-      `Cache-Control`, `Vary: Accept-Encoding`, schema-versioned cache keys and
-      optional allowlisted `src` fetch.
-- [x] Visible OSM attribution footer added in `templates/index.html`.
-- [x] `static/js/`: ground context grid added in `scene/scene.js` as immutable
-      backdrop reference (attribution footer handles OSM credit).
-- [ ] Settle design questions: existing-vs-proposed layer toggle; whether
-      `/api/query/spatial/*` upgrades to geographic (metre) units; derived-data
-      licensing in public records.
-- [ ] Tests: service unit tests (brewed `.go`); attribution present in template.
+Implemented: `events.New`, `events.Full`, and `events.Stamp` centralize `seq`,
+`actor`, and `did`. User-caused mutations carry the authenticated actor;
+system-generated events use explicit empty actor/did values. `BroadcastSSE`
+and direct SSE writes stamp the same contract.
 
-Acceptance: a town launched with lat/long renders an immutable OSM
-footprints/water/roads backdrop with visible credit; snapshots remain small.
+- [x] Define required envelope fields by event type: `seq` on every event;
+      `actor`/`did` on every user-caused mutation; explicit empty/system values
+      where no user actor exists.
+- [x] Centralize envelope construction so route handlers cannot accidentally
+      omit required metadata.
+- [x] Cover the initial `users`/`full` events and town, building, batch, history,
+      snapshot, cursor, name, driver, edit, and delete paths.
+- [x] Add route/integration assertions for envelope fields and JS tests for
+      applying the resulting events.
+- [x] Keep `seq` process-monotonic until a durable/per-town sequencing design is
+      justified; do not imply it is a cross-restart cursor.
 
-## Phase 2 — DID linking + public discovery (client OAuth)
+### 1.4 Lock down auth behavior with regressions — complete
 
-*Depends on Phase 0/1. Ships ownership + gallery read side.*
+- [x] Add route coverage for `POST /api/auth/sse-cookie`: bearer required,
+      cookie is HttpOnly/SameSite=Strict, and `/events` rejects a missing or
+      invalid cookie when JWT auth is enabled.
+- [x] Add `did`-claim parsing cases to `internal/services/auth/auth_test.kuki`,
+      including a token with no `did`.
+- [x] Add a frontend boot regression proving the embedded token reaches
+      `setToken(...)` through `applyServerEmbed`.
+- [x] Verify a real JWT-enabled SSE flow: a valid cookie connects and receives
+      the initial envelope without 401s.
 
-- [x] Backend: `/atproto/identity/{handle}` (resolveHandle + PDS) and
-      `/atproto/towns/{did}` / `/atproto/view/{did}` (local ownership index).
-- [ ] Frontend: `@atcute/oauth-browser-client` + `@atcute/client` as ESM
-      imports and full login/callback flow (client-side work remaining).
-- [ ] After successful `POST /api/town/save` (Django `town_id`), client calls
-      `com.atproto.repo.putRecord` collection `org.kibigia.town`, rkey `<townId>`,
-      with CAS (`swapRecord: ex.Cid`, tangled pattern) to prevent clobbering.
-- [ ] Save route accepts optional `ownerDid` → stores `town_owner:<townID>=<did>`.
-- [ ] Unauth read endpoints (server-cached):
-      - `GET /atproto/identity/{handle}` → `{did, pds}` (resolveHandle + PLC/DID-doc)
-      - `GET /atproto/towns/{did}` → list `org.kibigia.town` records pointing at
-        this server (`knot` matches our host); 404 when none.
-      - `GET /atproto/view/{did}` → rendered town gallery page (the "see my room"
-        equivalent).
-- [ ] Frontend UX: sign-in banner w/ Bluesky-blue CTA (show
-      `handle.bsky.social`); "Play without login" stays (localStorage `roomState`
-      pattern); `get-your-own-town` landing page (Enter handle → preview PDS).
-- [ ] Tests: identity resolution mocking; record list filtering by host.
+**Workstream 1 acceptance: met on 2026-12-05.** A JWT-authenticated user can
+load and edit; saves preserve IDs; a save followed by a `full` broadcast neither
+duplicates objects nor changes their IDs; all events satisfy the documented
+envelope; the standard frontend test command discovers and passes the suite.
 
-Acceptance: a user can link a Bluesky account, save a town, and another visitor
-can resolve handle → DID → list/view that town read-only.
+## Workstream 2 — per-town runtime data plane
 
-## Phase 2.5 — DID bridging to kibigia (identity handoff)
+*Old Phase 1. Keyed storage helpers already exist, but most runtime reads and
+writes still call `CurrentTown()` → `storage.Get("")`. Two town IDs are therefore
+not isolated across the normal editing surface.*
 
-*Can land with Phase 2 (claim-and-verify) or wait for upstream (did JWT).*
+### 2.1 Define one server-side town-scope resolver
 
-- [ ] Coordinate with kibigia upstream: `org.kibigia.*` domain ownership,
-      `did` claim timing (their Spaces Phase 2), optional `Town.owner` mirror
-      (`docs/plans/kibigia-coordination.md` exists — file as issue or fold into
-      upstream repo).
-- [x] Draft coordination message `docs/plans/kibigia-coordination.md`.
-- [ ] Option A (preferred, upstream adds `did` claim to JWT — already on their
-      roadmap): town-builder trusts DIDs from same trust anchor; `UserInfo.Did`
-      receives them; `pds_url` on user skips PLC hop.
-- [ ] Option B (independent of upstream, claim-and-verify): client sends
-      `ownerDid` on save; server verifies out-of-band (resolve DID's PDS, read
-      `org.kibigia.town/<townId>`, confirm `townId` + `knot`); ownership
-      `pending` until verified (open behavior), owner-gated after; first verified
-      record wins; re-claim requires owner `deleteRecord` (phase 5 observes via
-      jetstream).
-- [ ] Fallback if neither: record is display-only provenance.
-- [ ] Onboarding seam: kibigia `launch_town_builder` redirect adds
-      `?link_atproto=1` → `/atproto/link` page (room's OAuth dance), then POSTs
-      resolved DID to `/api/towns/link`; popup/top-level when in iframe.
+- [ ] Introduce a service-level town-scope resolver used by every route. Prefer
+      the signed JWT `town_id` claim when present.
+- [ ] Treat any client-supplied `town_id` as a selector, not authority: validate
+      its type and authorize it before reading or writing.
+- [ ] Preserve `""` as the explicitly supported legacy/global town for backward
+      compatibility; do not silently map an arbitrary missing ID to an owned
+      town.
+- [ ] Define behavior for DID-less development tokens and production tokens.
+      Production authorization must fail closed.
+- [ ] Document the request/SSE contract for selecting a town.
 
-Acceptance: a town has an owner DID (verified or pending) without conflating
-kibigia `username` (display/presence) with atproto `did` (ownership).
+### 2.2 Thread town identity through all operations
 
-## Phase 3 — Server-side writes + snapshots → PDS blobs (P?)
+- [ ] Change town-document access from no-argument `CurrentTown()` to an
+      explicit town-scoped API, keeping a clearly named legacy wrapper only if
+      still needed.
+- [ ] Migrate town get/update/save/load/edit/delete, buildings, batch, scene,
+      query, history, snapshots, and restore paths.
+- [ ] Move snapshot/history metadata and payloads to town-scoped keys; preserve
+      legacy global data for migration/read compatibility.
+- [ ] Include `town_id` in SSE envelopes and enforce town-scoped fan-out. A
+      client subscribed to one town must never receive another town's events.
+- [ ] Scope cursor/presence events to the same town.
+- [ ] Add per-town synchronization around read-modify-write mutations so two
+      concurrent editors do not silently overwrite each other's objects.
+- [ ] Keep route packages behind services; do not reintroduce direct
+      `internal/storage` imports.
 
-*Depends on Phase 2. Optional; indigo only new dependency.*
+### 2.3 Finish listing routes and observability
 
-- [ ] Confidential OAuth via indigo `atproto/auth/oauth`
-      (`ClientApp` → `ProcessCallback`/`ResumeSession` → `ClientSession.DoWithAuth`;
-      DPoP nonces + refresh), sessions cached in Redis (mirrors tangled recipe:
-      Redis `ClientAuthStore` w/ expiry + inactivity TTL + small LRU).
-- [ ] Serve `client-metadata.json` at `{{.RootPath}}/client-metadata.json`;
-      JWKS at `/oauth/jwks.json`; dev mode via `NewLocalhostConfig` (127.0.0.1).
-- [ ] `POST /api/snapshots`: zstd-encode → `uploadBlob` → `putRecord`
-      `org.kibigia.town.snapshot` with blob ref; restore reads
-      record → blob → existing `loadTown`. Reuse zstd dep; indigo is sole new dep.
-- [ ] CAS (`swapRecord`) on record updates.
-- [ ] spectator rendering from snapshot remains read-only / no SSE.
+- [x] `GET /api/towns/mine` and `GET /api/towns/by-owner/{did}` skeletons exist.
+- [ ] Require an exact caller-DID match for `by-owner`; a production token with
+      no DID must not enumerate arbitrary DIDs. Permit a legacy bypass only in
+      explicitly disabled-auth development mode.
+- [ ] Resolve the legacy `SearchTownByName` fallthrough requirement. Do not
+      invent a DID→legacy-town mapping; either define username-based `/mine`
+      behavior or remove that requirement from the roadmap.
+- [ ] Add route tests for both listing endpoints and storage unit tests for
+      multi-town isolation, owner indexes, and reverse lookup.
+- [~] `/healthz` reports `sse_clients` and `storage_backend`, but
+      `sse_clients` currently counts distinct non-empty presence names rather
+      than connections.
+- [ ] Report actual SSE connection count, snapshot count, pub/sub subscription
+      health, and a defined last-publish/last-receive lag measurement.
+- [ ] Add health route tests.
 
-Acceptance: a server-held session can write ownership + snapshot records; a
-snapshot restores identically.
+**Workstream 2 acceptance:** two town IDs can be edited, saved, restored,
+queried, and subscribed independently; no storage, history, snapshot, cursor,
+or SSE data crosses between them; the legacy global town remains explicitly
+readable; listing authorization fails closed; health metrics describe real
+connections and town-scoped state.
 
-## Phase 4 — Build permissions server-side (P?)
+## Workstream 3 — real-place terrain
 
-*Depends on Phase 0 (actor stamp) + Phase 1 (town_owner index).*
+*Old Phase 1B. The terrain service, versioned cache, authenticated route, and
+OSM attribution footer exist. The browser still renders only a generic grid, so
+the original acceptance criterion is not met.*
 
-- [ ] `town_acl:<townID>` Redis set of DIDs (build permissions); checked in
-      building/batch handlers.
-- [ ] PDS `org.kibigia.town` carries `collaborators: [did…]` as **metadata
-      only** (tangled v1.15 lesson — ACL lives in knot DB, not PDS records).
-- [ ] Viewer distinction in UI: spectator (no session, static snapshot, no SSE)
-      vs guest (kibigia JWT, gated writes) vs owner (JWT + linked DID, full).
+### 3.1 Settle the product/API decisions
 
-Acceptance: non-owner writes rejected server-side; collaborator list is
-display-only sync with Redis ACL.
+- [ ] Existing-vs-proposed layers: show both by default, provide an accessible
+      layer toggle, and keep OSM geometry immutable/unselectable. Proposed
+      buildings must never modify the cached OSM backdrop.
+- [ ] Keep existing `/api/query/spatial/*` units stable for compatibility.
+      Treat geographic/metre queries as a separately versioned API after the
+      scene's local-metre transform is specified.
+- [ ] Keep derived OSM geometry out of snapshots and PDS records. Retain visible
+      "© OpenStreetMap contributors" attribution and document ODbL/provenance
+      obligations for any future public derived-data export.
 
-## Phase 5 — Public gallery via jetstream (P?)
+### 3.2 Render and verify the backdrop
 
-*Depends on Phase 2 + Phase 4 (optional).*
+- [x] `internal/services/terrain/`: Web Mercator `TileXY`, allowlisted fetch,
+      versioned cache key, and schema version.
+- [x] `internal/routes/terrain/`: authenticated
+      `GET /api/terrain/{z}/{x}/{y}` with cache headers and optional allowlisted
+      `src`.
+- [x] Visible OSM attribution in `templates/index.html`.
+- [ ] Use the current town's latitude/longitude to select a tile and establish a
+      local-metre scene transform.
+- [ ] Fetch through the authenticated terrain route and render immutable
+      footprints/water/roads beneath user proposals; replace or supplement the
+      generic `GridHelper` honestly.
+- [ ] Quantize/simplify geometry and enforce a documented tile-size budget
+      suitable for a civic iframe; keep cache/version behavior explicit.
+- [ ] Decide the spectator terrain path separately. Do not make the authenticated
+      editor endpoint public merely to support a later gallery.
+- [ ] Add terrain service/route tests, attribution assertions, JS transform and
+      layer-toggle tests, and a manual browser check for visual separation and
+      attribution legibility.
 
-- [ ] Subscribe to jetstream filtered on `org.kibigia.town` (official client,
-      `WantedCollections`, durable cursor, NSID switch), like tangled's
-      `jetstream/jetstream.go`.
-- [ ] Verify-don't-trust: confirm ownership of `townId` (describeRepo + owner
-      endpoint) before listing; refuse unverified claims.
-- [ ] Notify on ACL changes via jetstream ( observe owner `deleteRecord`).
+**Workstream 3 acceptance:** a town launched with lat/long renders a correctly
+positioned immutable OSM context with visible credit; users can distinguish
+existing from proposed geometry; snapshots remain small and contain no derived
+OSM meshes.
 
-Acceptance: public gallery lists verified towns on this server without scraping
-user PDSes.
+## Workstream 4 — atproto ownership, OAuth, discovery, and spectator view
 
-## Cross-cutting: tests & build
+*Old Phases 2 and 2.5. Depends on Workstreams 1–2. Route/resolution skeletons
+and vendored atcute assets exist, but the end-to-end browser flow is not
+operational.*
 
-- Tests live next to subject as `<name>_test.kuki` (brewed `.go`) per
-  AGENTS.md. Run `go test ./...` and `node --test tests/js/`.
-- After editing any `.kuki`, brew `.go` alongside it (`scripts/brew.sh`
-  convergence passes handle dependency order on fresh checkouts).
-- WASM output must land at `static/wasm/physics_greentea.wasm`; build with
-  `GOOS=js GOARCH=wasm kukicha build .`; clean stray `town-builder`/`main.go`
-  artifacts.
-- Docs: update `ARCHITECTURE.md` API list when adding routes.
+### 4.1 Freeze the ownership contract first
 
-## Critical path (shortest route to "owned, viewable town")
+- [ ] Preserve the current secure rule: raw `owner_did`/`ownerDid` request fields
+      are hints only and never establish ownership.
+- [ ] Define persisted `unowned` → `pending` → `verified` states and migration
+      behavior for existing `town_owner:<townID>` entries.
+- [ ] Option A (preferred): a `did` claim issued by kibigia verifies through the
+      existing JWT trust anchor. Current code can claim an unowned town after a
+      successful Django write; specify when that becomes `verified` versus
+      `pending`.
+- [ ] Option B (independent fallback): the browser writes
+      `org.kibigia.town/<townId>`; the server resolves the DID's PDS and verifies
+      `townId`, `knot`, record author, and current CID before binding ownership.
+- [ ] Enforce first-verified-record-wins atomically. Re-claim requires an
+      observable owner release (`deleteRecord` or an explicit server operation).
+- [ ] Keep pending towns' write behavior explicit and safe; never let a pending
+      claim silently become ownership without verification.
+- [ ] Publish/review the `org.kibigia.town` and
+      `org.kibigia.town.snapshot` lexicon schemas before production writes.
+- [ ] File `kibigia-coordination.md` upstream: confirm `org.kibigia.*` authority,
+      standalone DID-claim timing in kibigia's Phase 0, and optional `Town.owner`
+      mirroring. Keep user-owned workspace DIDs distinct from future municipal
+      Space Authority DIDs.
 
-Phase 0 (auth + SSE seq + IDs) → Phase 1 (per-town storage) →
-Phase 2 (client OAuth + record write + unauth reads) → Phase 2.5 bridging.
-Everything after (terrain, server-side OAuth, ACLs, gallery, snapshots) is
-layered on.
+### 4.2 Repair browser OAuth against the vendored atcute API
 
-## Risks / notes (carried forward)
+Current `static/js/atproto.js` is nonfunctional: it omits required client
+configuration/target, uses the wrong callback location and finalize argument,
+stores/reads the wrong session shape, imports a nonexistent `com` export, and
+constructs `Client` with the wrong handler type.
 
-- `window.__TOKEN` auth is currently broken (imported, never called); shipping
-  Phase 1 multi-town without Phase 0 re-exposes the 401 hole for real JWTs.
-- Public surface widens in Phase 2 gallery — read only public-by-design
-  paths; mount no SSE and no Redis write.
-- Namespace pinned to kibigia's chosen `org.kibigia.*` root; verify domain
-  control before first record write.
-- Town record must stay tiny (metadata + pointers); layouts live in Redis/Django;
-  snapshots only for full state.
-- DID vs username must never be conflated: cursor/presence use `username`,
-  ownership uses `did`. A JWT lacking `did` never proves/disproves atproto
-  ownership.
-- OSM backdrop: 5 MB tiles unacceptable for a civic iframe — quantize,
-  compress, cache; visible attribution non-negotiable (ODbL).
-- First-verified-record-wins concurrency in Phase 2.5 claim-and-verify.
-- If embedded in iframe, atproto browser OAuth must pop out to top-level
-  (third-party cookie blocking).
+- [ ] Serve a **public-client** metadata document at a browser-specific URL
+      (for example `{{.RootPath}}/atproto/client-metadata.json`) and a real
+      `/atproto/callback` route. This client ID/metadata is distinct from the
+      confidential server client in Workstream 5.2; do not reuse one document
+      for `none` and `private_key_jwt` auth. Use HTTPS in deployment and the
+      library's loopback form on `127.0.0.1` in development.
+- [ ] Call `configureOAuth` with the correct target/session APIs
+      (`OAuthUserAgent`/`getSession`); persist the actual session and DID.
+- [ ] Parse fragment-mode callback parameters with `URLSearchParams`, clean the
+      URL without consuming kibigia's separate auth-code callback, and surface
+      failures in the UI instead of swallowing them.
+- [ ] Handle iframe embedding by opening OAuth in a top-level window/popup when
+      `window.self !== window.top`.
+- [ ] Resolve the strict-CSP design before shipping: proxy public atproto reads
+      through validated server endpoints and/or issue a per-session
+      `connect-src` for exact resolved HTTPS origins. Do not silently add `*` or
+      unrestricted `https:`.
+- [ ] Add JS tests for configuration, callback parsing, session restoration,
+      logout, and error states.
+
+### 4.3 Implement PDS records and real discovery
+
+- [ ] Add `internal/services/atproto/` PDS `getRecord`/`listRecords` support with
+      SSRF-safe URL handling, bounded response bodies, and TTL caching for
+      handle/DID/PDS/record resolution.
+- [ ] Save order: persist the town locally/Django first, then write the small
+      ownership record with rkey `<townId>`, then verify/bind it. Surface a PDS
+      failure and provide a retry path; never report full success silently.
+- [ ] On update, read the current record and use `swapRecord: <cid>` CAS so two
+      writers cannot clobber each other. Use a generated/reviewed lexicon client
+      (candidate for `genlexicon --emit=client`) or direct XRPC calls with the
+      correct authenticated agent.
+- [ ] Replace count-only `/atproto/towns/{did}` with the verified public record
+      list filtered by this server's `knot`; return 404 when none exist. Keep
+      private local ownership mappings private.
+- [ ] Replace `/atproto/view/{did}` with the read-only gallery/view or an
+      explicit redirect to it.
+- [ ] Implement spectator rendering from a public-by-design scene/snapshot read
+      model: no SSE, no presence, no mutation, and no Redis write path.
+- [ ] Add mocked identity/PDS/list-filtering tests, record verification tests,
+      CAS failure tests, and anonymous spectator route tests.
+
+**Workstream 4 acceptance:** a user can link an atproto account, save a town,
+and produce a verifiable ownership record; a different visitor can resolve
+handle → DID → PDS records and view that town read-only; failed/pending claims
+never grant owner writes; spectator routes expose no live mutation channel.
+
+## Workstream 5 — ACLs, PDS snapshots, and public indexing (P?)
+
+*Old Phases 3–5. Do not start until Workstreams 1–4 pass. These are three
+separate releases, not one large atproto change.*
+
+### 5.1 Server-side build permissions
+
+- [ ] Add `town_acl:<townID>` storage and a service-level authorization API for
+      owner/collaborator roles.
+- [ ] Enforce it on every town-scoped read/write that requires authorization,
+      including buildings, batch, history, snapshots, restore, and SSE connect.
+- [ ] Keep PDS `collaborators` metadata display-only; Redis/server state is the
+      enforcement source of truth.
+- [ ] Implement the three UI modes: spectator (static, no SSE), guest (gated
+      writes + presence), owner (full control).
+- [ ] Add non-owner/collaborator/cross-town authorization tests.
+
+**Acceptance:** non-owner writes are rejected server-side even if the UI is
+bypassed; collaborator metadata cannot grant itself permissions.
+
+### 5.2 Confidential server OAuth and snapshots → PDS blobs
+
+- [ ] Gate this release on `kukicha.org/atproto` availability/API review (per
+      `~/ATPROTO-ECOSYSTEM.md` D4). Do not import indigo directly unless that
+      platform decision changes.
+- [ ] Implement confidential OAuth/DPoP through the shared module's
+      `ClientApp`/callback/resume/session helpers, with Redis session expiry,
+      inactivity TTL, and a small LRU.
+- [ ] Serve the **confidential server client's** metadata at
+      `{{.RootPath}}/oauth/client-metadata.json` and its JWKS at
+      `/oauth/jwks.json`; use `NewLocalhostConfig` with `127.0.0.1` in
+      development. Keep this client ID and metadata separate from the browser
+      public client in Workstream 4.2.
+- [ ] On snapshot create: canonicalize → zstd → `UploadBlob` → `putRecord`
+      `org.kibigia.town.snapshot`; on restore: read record → `GetBlob` → verify
+      integrity/shape → existing town load path.
+- [ ] Use CAS on record updates and keep spectator rendering read-only/no SSE.
+- [ ] Add mocked OAuth/session expiry, blob round-trip, malformed blob, and
+      restore authorization tests.
+
+**Acceptance:** a server-held session writes ownership/snapshot records and a
+PDS snapshot restores identically without trusting unverified record data.
+
+### 5.3 Jetstream-backed public gallery
+
+- [ ] Subscribe with `kukicha.org/atproto` `jetstream.Subscribe` +
+      `CursorStore`, filtered to `org.kibigia.town`, with durable cursor,
+      reconnect/backoff, and collection dispatch.
+- [ ] Verify every record before listing: resolve the author/PDS, confirm the
+      town's `townId` + `knot`, and reject unverified claims.
+- [ ] Observe owner `deleteRecord`/release events and update gallery/ownership
+      state without treating a firehose event as self-authenticating.
+- [ ] Keep public gallery reads free of SSE and Redis writes.
+- [ ] Add cursor resume, reconnect, forged-record rejection, delete/release, and
+      duplicate-event tests.
+
+**Acceptance:** the public gallery lists verified towns on this server without
+scraping user PDSes and converges correctly after reconnects/deletes.
+
+## Delivery order and parallelization
+
+1. Workstream 1 is the mandatory correctness baseline.
+2. Workstream 2 is the mandatory multi-town/security foundation.
+3. Workstream 3 can run in parallel with Workstream 4 design after Workstream 2,
+   but terrain rendering must not delay the ownership trust decision.
+4. Workstream 4 ships only after its external namespace/identity questions and
+   CSP strategy are settled.
+5. Workstream 5 proceeds in order: ACLs → PDS snapshots → Jetstream gallery.
+
+Every workstream must leave `go test ./...` and the frontend suite green, brew
+changed `.kuki` sources, update this checklist, and update `ARCHITECTURE.md`
+when routes or data ownership change.
+
+## Risks / notes
+
+- Public gallery/spectator surfaces are public by design; expose only intended
+  records/snapshots, with no SSE and no Redis write path.
+- Namespace authority must be confirmed before the first production record
+  write. Development may use explicitly configured test NSIDs.
+- Keep `org.kibigia.town` tiny (metadata + pointers). Layouts stay in
+  Redis/Django; PDS snapshots are for explicit full-state exports.
+- OSM tiles must be simplified/quantized/compressed/cached for a civic iframe;
+  visible ODbL attribution is non-negotiable.
+- First-verified-record-wins needs an atomic compare/set, not a read-then-write
+  race.
+- Browser OAuth inside an iframe must escape to a top-level context.
+- `seq` is currently process-local, not a durable Jetstream-style cursor.
 
 ## References
 
-- Research originals: `docs/plans/atproto-towns.md`, `docs/plans/place-grounded-towns.md`.
-- WorldStrike teardown details (sizes, tile shapes, attribution): `place-grounded-towns.md` § "What World Strike actually does".
-- tangled deep dive + verify-don't-trust: `atproto-towns.md` § "tangled.sh deep dive".
-- kibigia trust model / JWT payload / Town model / upstream roadmap:
-  `atproto-towns.md` § "The kibigia angle".
-- Kibigia coordination draft: `docs/plans/kibigia-coordination.md`.
-- Build/brew constraints: `AGENTS.md`.
+- Research originals: `docs/plans/atproto-towns.md`,
+  `docs/plans/place-grounded-towns.md`.
+- Upstream coordination draft: `docs/plans/kibigia-coordination.md`.
+- Current security findings/remediation history:
+  `docs/SECURITY_REVIEW.md`.
+- Build/brew constraints: `AGENTS.md` and `docs/plans/kukicha-port.md`.

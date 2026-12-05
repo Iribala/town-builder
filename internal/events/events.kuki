@@ -6,6 +6,10 @@ var seqLock: sync.Mutex
 
 var nextSeq: int64
 
+var observerLock: sync.Mutex
+
+var testObserver: func(map of string to any)
+
 # NextSeq returns a process-wide monotonic sequence number for SSE envelopes.
 func NextSeq() int64
     seqLock.Lock()
@@ -26,8 +30,44 @@ enum EventType: string
     Cursor = "cursor"
     Error = "error"
 
-# Full builds the canonical full-town broadcast payload. This shape was
-# duplicated across the town, buildings, batch, history, snapshots and
-# events handlers.
-func Full(town: any) map of string to any
-    return map of string to any{"type": EventType.Full.String(), "seq": NextSeq(), "town": town}
+# New builds the common SSE envelope. Every event carries seq; user-caused
+# events also carry actor/did. System events pass empty strings explicitly.
+func New(kind: EventType, actor: string, did: string) map of string to any
+    return map of string to any{
+        "type": kind.String(),
+        "seq": NextSeq(),
+        "actor": actor,
+        "did": did,
+    }
+
+# Full builds the canonical full-town broadcast payload.
+func Full(town: any, actor: string = "", did: string = "") map of string to any
+    event := New(EventType.Full, actor, did)
+    event["town"] = town
+    return event
+
+# Stamp fills required envelope fields for legacy/direct event maps. Existing
+# values win so a route cannot accidentally renumber an event.
+func Stamp(event: map of string to any) map of string to any
+    if _, ok := event["seq"]; not ok
+        event["seq"] = NextSeq()
+    if _, ok := event["actor"]; not ok
+        event["actor"] = ""
+    if _, ok := event["did"]; not ok
+        event["did"] = ""
+    notifyObserver(event)
+    return event
+
+# SetObserverForTest installs a synchronous observer used by route integration
+# tests to inspect the exact envelope. It is nil in normal server operation.
+func SetObserverForTest(observer: func(map of string to any))
+    observerLock.Lock()
+    defer observerLock.Unlock()
+    testObserver = observer
+
+func notifyObserver(event: map of string to any)
+    observerLock.Lock()
+    observer := testObserver
+    observerLock.Unlock()
+    if observer isnt empty
+        observer(event)
