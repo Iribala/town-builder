@@ -1,98 +1,25 @@
 petiole atproto
 
-import "io"
-import "net/http"
-import "net/url"
-import "stdlib/ctx"
-import "stdlib/json"
-import "stdlib/regex"
-import "stdlib/string" as strpkg
-
-import "github.com/Iribala/town-builder/internal/storage"
 import "github.com/Iribala/town-builder/internal/utils/security"
 
-# Max response size for upstream ATProto fetches (DID docs and resolveHandle
-# payloads are a few KB; 1 MiB is generous).
-const maxResponseBytes: int64 = 1 * 1024 * 1024
+import "kukicha.org/atproto" as atprotolib
 
-# did:web hosts must be a bare allowlisted hostname — no ports, no paths, no
-# percent-decoding tricks (the previous %3A→':' rewrite allowed port injection).
-var bareHostRe = regex.MustCompile("^[a-zA-Z0-9]([a-zA-Z0-9.-]*[a-zA-Z0-9])?$")
-
-# ResolveHandle resolves a Bluesky handle to a DID via the public API host
-# given by apiBase (defaults to https://public.api.bsky.app if empty).
+# ResolveHandle resolves a handle to its DID via the shared
+# kukicha.org/atproto module (com.atproto.identity.resolveHandle).
+# apiBase defaults to the public appview API host and must pass the app
+# URL allowlist before any fetch is made.
 func ResolveHandle(handle: string, apiBase: string) (string, error)
     if apiBase is empty
         apiBase = "https://public.api.bsky.app"
     if not security.ValidateApiURL(apiBase)
         return "", error "disallowed atproto API host"
-    params := url.Values{}
-    params.Set("handle", handle)
-    url := apiBase + "/xrpc/com.atproto.identity.resolveHandle?" + params.Encode()
-    if not security.ValidateApiURL(url)
-        return "", error "disallowed atproto API host"
-    h := ctx.WithTimeout(ctx.Background(), storage.RedisTimeout)
-    defer h.Cancel()
-    req, rerr := http.NewRequest("GET", url, empty)
-    if rerr isnt empty
-        return "", rerr
-    resp, gerr := http.DefaultClient.Do(req.WithContext(h.Ctx))
-    if gerr isnt empty
-        return "", gerr
-    defer resp.Body.Close()
-    if resp.StatusCode < 200 or resp.StatusCode >= 300
-        return "", error "resolveHandle failed: {resp.StatusCode}"
-    limited := io.LimitReader(resp.Body, maxResponseBytes)
-    out := empty map of string to any
-    derr := json.Decode(json.NewDecoder(limited), reference of out)
-    if derr isnt empty
-        return "", derr
-    if did, ok := out["did"]; ok
-        if did is string as s
-            return s, empty
-    return "", error "resolveHandle response missing did"
+    client := atprotolib.New(apiBase)
+    return atprotolib.ResolveHandle(client, handle)
 
-# ResolvePDS resolves a DID document and returns its PDS endpoint.
+# ResolvePDS resolves a DID document and returns its PDS endpoint via the
+# shared kukicha.org/atproto module (did:plc through the PLC directory,
+# did:web through the domain's well-known DID document). The module
+# enforces the spec DID grammar and the bare-hostname rule for did:web;
+# callers that fetch the returned endpoint apply their own allowlist.
 func ResolvePDS(did: string) (string, error)
-    docURL := ""
-    if strpkg.HasPrefix(did, "did:plc:")
-        if not security.ValidateApiURL("https://plc.directory/" + did)
-            return "", error "disallowed atproto PLC host"
-        docURL = "https://plc.directory/" + did
-    else if strpkg.HasPrefix(did, "did:web:")
-        host := strpkg.TrimPrefix(did, "did:web:")
-        if not bareHostRe.Match(host)
-            return "", error "invalid did:web host"
-        docURL = "https://" + host + "/.well-known/did.json"
-        if not security.ValidateApiURL(docURL)
-            return "", error "disallowed atproto web host"
-    else
-        return "", error "unsupported DID method"
-    h := ctx.WithTimeout(ctx.Background(), storage.RedisTimeout)
-    defer h.Cancel()
-    req, rerr := http.NewRequest("GET", docURL, empty)
-    if rerr isnt empty
-        return "", rerr
-    resp, gerr := http.DefaultClient.Do(req.WithContext(h.Ctx))
-    if gerr isnt empty
-        return "", gerr
-    defer resp.Body.Close()
-    if resp.StatusCode < 200 or resp.StatusCode >= 300
-        return "", error "DID document fetch failed: {resp.StatusCode}"
-    doc := empty map of string to any
-    derr := json.Decode(json.NewDecoder(io.LimitReader(resp.Body, maxResponseBytes)), reference of doc)
-    if derr isnt empty
-        return "", derr
-    services, ok := doc["service"]
-    if not ok
-        return "", error "DID document missing service"
-    if services is list of any as arr
-        for item in arr
-            if item is map of string to any as svc
-                t, _ := svc["type"]
-                if t is string as ts
-                    if ts equals "AtprotoPersonalDataServer"
-                        if ep, epok := svc["serviceEndpoint"]; epok
-                            if ep is string as endpoint
-                                return endpoint, empty
-    return "", error "no PDS endpoint in DID document"
+    return atprotolib.ResolvePDS(did, "https://plc.directory")
