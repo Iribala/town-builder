@@ -43,6 +43,7 @@ import {
 } from './state/app-state.js';
 // Mobile touch controls
 import { isMobile } from './utils/device-detect.js';
+import { getStatusName } from './category_status.js';
 import touchControls from './mobile/controls-touch.js';
 import touchInteractions from './mobile/interactions-touch.js';
 
@@ -445,7 +446,9 @@ function handleDeleteOrEditClick(raycaster, mode) {
             handleDelete(selected);
         } else if (mode === 'edit') {
             setSelectedObject(selected);
-            showNotification(`Selected for edit: ${selected.userData.modelName}`, 'info');
+            const level = selected.userData.statusLevel;
+            const statusText = level === undefined ? '' : ` (${getStatusName(level)})`;
+            showNotification(`Selected ${selected.userData.modelName}${statusText}`, 'info');
             updateContextHelp(); // Update help panel to show edit controls
         }
     }

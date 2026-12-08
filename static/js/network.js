@@ -36,6 +36,14 @@ function authHeaders(extra = {}) {
 let currentEvtSource = null;
 let isConnecting = false;
 
+// Persistent offline pill in the navbar; hidden while connected.
+function setConnectionStatus(text) {
+    const el = typeof document !== 'undefined' && document.getElementById('connection-status');
+    if (!el) return;
+    el.textContent = text || '';
+    el.classList.toggle('hidden', !text);
+}
+
 export function setupSSE() {
     let retryDelay = 1000;
     const maxDelay = 30000;
@@ -75,7 +83,8 @@ export function setupSSE() {
                 if (isInitial) {
                     resolve(evtSource);
                 } else {
-                    showNotification('Reconnected to multiplayer server', 'success');
+                    setConnectionStatus(null);
+                    showNotification('Reconnected', 'success');
                 }
             };
             
@@ -101,7 +110,7 @@ export function setupSSE() {
                     // Resolve (not reject) so the app continues, then retry
                     resolve(null);
                 }
-                showNotification(`Connection lost, retrying in ${retryDelay / 1000}s`, 'error');
+                setConnectionStatus(`Offline, retrying in ${retryDelay / 1000}s`);
                 setTimeout(() => {
                     retryDelay = Math.min(maxDelay, retryDelay * 2);
                     connect(false);

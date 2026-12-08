@@ -166,7 +166,7 @@ export function setCurrentMode(mode) {
             setVisible(townNameContainer, true);
             setVisible(themeToggleContainer, true);
             setVisible(categoryStatusLegend, true);
-            showNotification('Drive Mode: Click on a car in the scene to drive it.', 'info');
+            showNotification('Click a car in the scene to drive it.', 'info');
         }
     } else { // Not in drive mode
         setVisible(modelContainer, true);
@@ -186,11 +186,6 @@ export function setCurrentMode(mode) {
         if (placementIndicator) placementIndicator.visible = false;
     }
     // If mode IS 'place', handleMouseMove in scene.js will manage placementIndicator visibility.
-
-    // Only show generic mode notification if not handled by specific drive mode logic above
-    if (!(mode === 'drive')) {
-        showNotification(`Mode: ${mode}`, 'info');
-    }
 
     // Update context-sensitive help panel
     updateContextHelp();
@@ -379,8 +374,6 @@ async function onClearScene() {
         placedObjects.length = 0;
         movingCars.length = 0; // Also clear the movingCars array
         showNotification('Scene cleared', 'success');
-    } else {
-        showNotification('Clear scene cancelled', 'info');
     }
 }
 
@@ -417,9 +410,10 @@ async function onSaveScene() {
         const saveResult = await saveSceneToServer(payloadForAppPy); // Pass the fully constructed payload
         const townId = saveResult && saveResult.town_id ? saveResult.town_id : getCurrentTownId();
         if (townId) writeTownRecord(townId).catch(() => {});
-        showNotification('Scene saved successfully', 'success');
+        showNotification('Scene saved', 'success');
     } catch (err) {
-        showNotification(err.message, 'error');
+        console.error('Save failed:', err);
+        showNotification('Could not save the scene', 'error');
     }
 }
 
@@ -447,9 +441,10 @@ async function onLoadScene() {
                 console.error(`Error loading model ${item.category}/${item.modelName}:`, err);
             }
         });
-        showNotification('Scene loaded successfully', 'success');
+        showNotification('Scene loaded', 'success');
     } catch (err) {
-        showNotification(err.message, 'error');
+        console.error('Load failed:', err);
+        showNotification('Could not load the scene', 'error');
     }
 }
 

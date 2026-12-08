@@ -29,6 +29,8 @@
                 <span>Simple Town Builder</span>
             </a>
             <div class="nav-actions">
+                <!-- Shown only while the multiplayer connection is down -->
+                <div id="connection-status" class="connection-status hidden" role="status"></div>
                 <!-- Bluesky sign-in -->
                 <div id="bluesky-signin-container" class="bluesky-signin">
                     <button class="signin-pill" id="blueskySignIn" type="button" aria-label="Sign in with Bluesky">
@@ -88,7 +90,7 @@
                     <div>
                         {{range $model := $modelList}}
                         <button type="button" class="model-item" data-category="{{$category}}" data-model="{{$model}}">
-                            <i class="bi bi-box me-2" aria-hidden="true"></i>{{displayName $model}}
+                            {{displayName $model}}
                         </button>
                         {{end}}
                     </div>
@@ -181,7 +183,7 @@
     <!-- get-your-own-town landing dialog (native) -->
     <dialog id="landingModal" class="landing-dialog" aria-labelledby="landingModalLabel" closedby="any">
         <form method="dialog" class="landing-dialog-header">
-            <h2 class="landing-dialog-title" id="landingModalLabel">Get your own town</h2>
+            <h2 class="landing-dialog-title" id="landingModalLabel">Visit or start a town</h2>
             <button type="submit" class="dialog-close" aria-label="Close">
                 <i class="bi bi-x-lg" aria-hidden="true"></i>
             </button>
@@ -202,7 +204,7 @@
     </dialog>
 
     <footer id="attribution-footer">
-      Map data &copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a> (ODbL). Terrain/backdrop derived from OpenStreetMap and rendered as immutable context.
+      Map data &copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a> (ODbL). Terrain and backdrop are derived from OpenStreetMap.
     </footer>
 </body>
 </html>

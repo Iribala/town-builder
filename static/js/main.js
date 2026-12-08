@@ -123,7 +123,7 @@ async function init() {
                 const ident = await res.json();
                 const res2 = await fetch(`${bp}/atproto/towns/${encodeURIComponent(ident.did)}`);
                 const towns = res2.ok ? await res2.json() : { count: 0 };
-                if (status) status.textContent = `${ident.did}: ${towns.count || 0} town(s).`;
+                if (status) status.textContent = `${handle} has ${towns.count || 0} ${towns.count === 1 ? 'town' : 'towns'}.`;
             } catch (e) {
                 if (status) status.textContent = 'Could not resolve handle.';
             }
@@ -192,12 +192,12 @@ async function init() {
                             console.error(`Error loading model ${item.category}/${item.modelName}:`, err);
                         }
                     });
-                    showNotification(`Town "${result.town_info.name}" loaded successfully`, 'success');
+                    showNotification(`Loaded town "${result.town_info.name}"`, 'success');
                 } else {
-                    showNotification(`Town "${result.town_info.name}" loaded (no saved layout)`, 'info');
+                    showNotification(`Loaded town "${result.town_info.name}" (no saved layout yet)`, 'info');
                 }
             } else {
-                showNotification(`Town "${result.town_info.name}" loaded (no saved layout)`, 'info');
+                showNotification(`Loaded town "${result.town_info.name}" (no saved layout yet)`, 'info');
             }
             if (result.town_info && result.town_info.category_statuses) {
                 console.log(`Applying ${result.town_info.category_statuses.length} category statuses...`);
@@ -207,7 +207,6 @@ async function init() {
                 const legend = createStatusLegend(result.town_info.category_statuses);
                 document.body.appendChild(legend);
 
-                showNotification('Category statuses applied', 'success');
             }
         } catch (error) {
             console.error("Error auto-loading town:", error);

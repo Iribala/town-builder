@@ -244,7 +244,7 @@ export function updateControls() {
                 if (attemptedMoveVector.dot(FORWARD_DIR) > 0) {
                     collisionDetected = true;
                     if (car.userData.collisionCooldown === 0) {
-                        showNotification("Bonk!", "error");
+                        showNotification("Blocked by another object", "error");
                         car.userData.collisionCooldown = 90;
                     }
                     car.userData.velocity_x = 0;
@@ -302,7 +302,7 @@ export function updateControls() {
                 let collisionDetected = checkCollision(TEMP_BOX, placedObjects, car);
 
                 if (collisionDetected && car.userData.collisionCooldown === 0) {
-                    showNotification("Bonk!", "error");
+                    showNotification("Blocked by another object", "error");
                     car.userData.collisionCooldown = 90;
                     car.userData.velocity.set(0, 0, 0);
                 }

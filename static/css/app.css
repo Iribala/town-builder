@@ -301,10 +301,8 @@ main#canvas-container {
 }
 .panel-title,
 #user-list .panel-title {
-  font-size: 0.8125rem;
+  font-size: 0.875rem;
   font-weight: 600;
-  letter-spacing: 0.02em;
-  text-transform: uppercase;
   color: var(--text);
 }
 #user-list .panel-title .bi {
@@ -501,10 +499,8 @@ main#canvas-container {
 
 .toolbar-title {
   color: var(--text);
-  font-size: 0.8125rem;
+  font-size: 0.9375rem;
   font-weight: 700;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
   margin-block: 0 0.6rem;
   text-wrap: balance;
 }
@@ -826,6 +822,28 @@ dialog.landing-dialog::backdrop {
 }
 #attribution-footer a:hover {
   text-decoration: underline;
+}
+
+/* ---------- Connection status (visible only while offline) ---------- */
+.connection-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.3rem 0.75rem;
+  border-radius: var(--radius-pill);
+  background: var(--glass-strong);
+  border: 1px solid var(--control-border);
+  color: var(--text);
+  font-size: 0.8125rem;
+  font-weight: 600;
+}
+.connection-status::before {
+  content: "";
+  inline-size: 0.5rem;
+  block-size: 0.5rem;
+  border-radius: 50%;
+  background: var(--danger);
+  flex-shrink: 0;
 }
 
 /* ---------- 12. Loading indicator + spinner ---------- */
