@@ -103,10 +103,11 @@ func calculateSceneBounds(allPositions: list of list of float64) map of string t
 
 func formatModels(catData: map of string to any) string
     models := empty map of string to int
-    if catData["models"] is map of string to int as m
-        models = m
-    else
+    modelsRaw, hasModels := mapx.AsMap(catData["models"])
+    if not hasModels
         return ""
+    for k, v in modelsRaw
+        models[k] = cast.ToIntOr(v, 0)
     keys := sort.Strings(mapspkg.Keys(models))
     parts := empty list of string
     for k in keys
@@ -196,9 +197,8 @@ func GenerateSceneDescription(townData: map of string to any) map of string to a
         categoryAnalysis[category] = analysis
         if analysis["count"] is int as c
             totalObjects = totalObjects + c
-        if analysis["positions"] is list of list of float64 as positions
-            for p in positions
-                allPositions = append(allPositions, p)
+        for p in mapx.Float64Lists(analysis["positions"])
+            allPositions = append(allPositions, p)
     bounds := calculateSceneBounds(allPositions)
     townName := "Unnamed Town"
     if townData["townName"] is string as tn

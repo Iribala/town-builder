@@ -3,6 +3,7 @@ petiole normalization_test
 import "stdlib/test"
 import "testing"
 
+import "github.com/Iribala/town-builder/internal/mapx"
 import "github.com/Iribala/town-builder/internal/normalization"
 
 func sampleDict() map of string to any
@@ -47,7 +48,7 @@ func sampleArray() list of any
 
 func TestCanonicalDictPassthrough(t: reference testing.T)
     result := normalization.Normalize(sampleDict())
-    if result["buildings"] is list of map of string to any as buildings
+    if buildings, ok := mapx.AsObjectList(result["buildings"]); ok
         test.AssertEqual(t, len(buildings), 1)
         bld := buildings[0]
         test.AssertEqual(t, bld["model"], "house.glb")
@@ -78,15 +79,15 @@ func TestExtraTopLevelKeysPreserved(t: reference testing.T)
 func TestEmptyDictReturnsEmptyCategories(t: reference testing.T)
     result := normalization.Normalize(empty map of string to any)
     for cat in normalization.Categories
-        if result[cat] is list of map of string to any as items
+        if items, ok := mapx.AsObjectList(result[cat]); ok
             test.AssertEqual(t, len(items), 0)
 
 func TestArrayToDictConversion(t: reference testing.T)
     result := normalization.Normalize(sampleArray())
-    if result["buildings"] is list of map of string to any as buildings
+    if buildings, ok := mapx.AsObjectList(result["buildings"]); ok
         test.AssertEqual(t, len(buildings), 1)
         test.AssertEqual(t, buildings[0]["model"], "house.glb")
-    if result["vehicles"] is list of map of string to any as vehicles
+    if vehicles, ok := mapx.AsObjectList(result["vehicles"]); ok
         test.AssertEqual(t, len(vehicles), 1)
         test.AssertEqual(t, vehicles[0]["model"], "car.glb")
 
@@ -100,7 +101,7 @@ func TestUnknownCategoriesIgnored(t: reference testing.T)
     }
     result := normalization.Normalize(data)
     for cat in normalization.Categories
-        if result[cat] is list of map of string to any as items
+        if items, ok := mapx.AsObjectList(result[cat]); ok
             test.AssertEqual(t, len(items), 0)
 
 func TestNonDictItemsSkipped(t: reference testing.T)
@@ -111,7 +112,7 @@ func TestNonDictItemsSkipped(t: reference testing.T)
         empty,
     }
     result := normalization.Normalize(data)
-    if result["buildings"] is list of map of string to any as buildings
+    if buildings, ok := mapx.AsObjectList(result["buildings"]); ok
         test.AssertEqual(t, len(buildings), 1)
 
 func TestPositionArrayToDict(t: reference testing.T)
@@ -124,7 +125,7 @@ func TestPositionArrayToDict(t: reference testing.T)
         },
     }
     result := normalization.Normalize(data)
-    if result["buildings"] is list of map of string to any as buildings
+    if buildings, ok := mapx.AsObjectList(result["buildings"]); ok
         if buildings[0]["position"] is normalization.Vec3 as pos
             test.AssertEqual(t, pos.X, 1.0)
             test.AssertEqual(t, pos.Y, 2.0)
@@ -140,7 +141,7 @@ func TestPositionDictPreserved(t: reference testing.T)
         },
     }
     result := normalization.Normalize(data)
-    if result["buildings"] is list of map of string to any as buildings
+    if buildings, ok := mapx.AsObjectList(result["buildings"]); ok
         if buildings[0]["position"] is normalization.Vec3 as pos
             test.AssertEqual(t, pos.X, 5.0)
             test.AssertEqual(t, pos.Y, 6.0)
@@ -151,7 +152,7 @@ func TestMissingPositionDefaultsZero(t: reference testing.T)
         "buildings": list of any{map of string to any{"model": "h.glb"}},
     }
     result := normalization.Normalize(data)
-    if result["buildings"] is list of map of string to any as buildings
+    if buildings, ok := mapx.AsObjectList(result["buildings"]); ok
         if buildings[0]["position"] is normalization.Vec3 as pos
             test.AssertEqual(t, pos.X, 0.0)
             test.AssertEqual(t, pos.Y, 0.0)
@@ -162,7 +163,7 @@ func TestMissingScaleDefaultsOne(t: reference testing.T)
         "buildings": list of any{map of string to any{"model": "h.glb"}},
     }
     result := normalization.Normalize(data)
-    if result["buildings"] is list of map of string to any as buildings
+    if buildings, ok := mapx.AsObjectList(result["buildings"]); ok
         if buildings[0]["scale"] is normalization.Vec3 as scale
             test.AssertEqual(t, scale.X, 1.0)
             test.AssertEqual(t, scale.Y, 1.0)
@@ -173,25 +174,25 @@ func TestModelNameNormalizedToModel(t: reference testing.T)
         "buildings": list of any{map of string to any{"modelName": "house.glb"}},
     }
     result := normalization.Normalize(data)
-    if result["buildings"] is list of map of string to any as buildings
+    if buildings, ok := mapx.AsObjectList(result["buildings"]); ok
         test.AssertEqual(t, buildings[0]["model"], "house.glb")
 
 func TestNoneReturnsEmpty(t: reference testing.T)
     result := normalization.Normalize(empty)
     for cat in normalization.Categories
-        if result[cat] is list of map of string to any as items
+        if items, ok := mapx.AsObjectList(result[cat]); ok
             test.AssertEqual(t, len(items), 0)
 
 func TestIntReturnsEmpty(t: reference testing.T)
     result := normalization.Normalize(42)
     for cat in normalization.Categories
-        if result[cat] is list of map of string to any as items
+        if items, ok := mapx.AsObjectList(result[cat]); ok
             test.AssertEqual(t, len(items), 0)
 
 func TestStringReturnsEmpty(t: reference testing.T)
     result := normalization.Normalize("not valid")
     for cat in normalization.Categories
-        if result[cat] is list of map of string to any as items
+        if items, ok := mapx.AsObjectList(result[cat]); ok
             test.AssertEqual(t, len(items), 0)
 
 func TestNormalizePreservesAndMintsIDs(t: reference testing.T)
@@ -200,7 +201,7 @@ func TestNormalizePreservesAndMintsIDs(t: reference testing.T)
         map of string to any{"category": "buildings", "model": "shop.glb"},
     }
     result := normalization.Normalize(input)
-    if result["buildings"] is list of map of string to any as buildings
+    if buildings, ok := mapx.AsObjectList(result["buildings"]); ok
         test.AssertEqual(t, len(buildings), 2)
         test.AssertEqual(t, buildings[0]["id"], "bld-001")
         if buildings[1]["id"] is string as minted

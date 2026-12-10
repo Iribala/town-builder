@@ -1,6 +1,6 @@
 module github.com/Iribala/town-builder
 
-go 1.27.4
+go 1.27.5
 
 // This module leverages Go 1.26 features:
 // - Swiss Tables: 30-60% faster map operations
@@ -14,7 +14,7 @@ require (
 	github.com/redis/go-redis/v9 v9.7.3
 	kukicha.org/atproto v0.6.0
 	kukicha.org/game v0.2.1
-	kukicha.org/stdlib v0.86.13
+	kukicha.org/stdlib v0.86.14
 )
 
 require (

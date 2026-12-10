@@ -4,6 +4,7 @@ import "stdlib/cast"
 import "stdlib/crypto"
 import "stdlib/maps"
 
+import "github.com/Iribala/town-builder/internal/mapx"
 import "github.com/Iribala/town-builder/internal/object"
 
 var Categories = list of string{
@@ -84,7 +85,7 @@ func Normalize(layoutData: any) map of string to any
                 if catAny is string as cat
                     existing, present := out[cat]
                     if present
-                        if existing is list of map of string to any as asList
+                        if asList, ok := mapx.AsObjectList(existing); ok
                             out[cat] = append(asList, normalizeObject(item, cat))
         return out
 

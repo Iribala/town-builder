@@ -64,3 +64,27 @@ func AsList(v: any) (list of any, bool)
     if v is list of any as arr
         return arr, true
     return empty list of any, false
+
+# AsObjectList narrows an any value to a list of objects. The bool reports
+# whether the value was exactly a list of objects. Intended for values built
+# inside this process (e.g. by Normalize); JSON-decoded arrays are list of any
+# and need per-element assertions instead.
+# kuki:suppress "safety" "values are internally built typed collections, never JSON-decoded"
+func AsObjectList(v: any) (list of map of string to any, bool)
+    if v is list of map of string to any as arr
+        return arr, true
+    return empty list of map of string to any, false
+
+# Float64Lists narrows an `any` value to a list of float64 lists. The
+# per-element assertion is `list of any` (the JSON-decoded shape); elements
+# are coerced with cast.ToFloat64Or, dropping entries that are not numeric.
+func Float64Lists(v: any) list of list of float64
+    out := empty list of list of float64
+    if arr, ok := AsList(v); ok
+        for item in arr
+            if inner, ok2 := AsList(item); ok2
+                vec := empty list of float64
+                for n in inner
+                    vec = append(vec, cast.ToFloat64Or(n, 0.0))
+                out = append(out, vec)
+    return out
