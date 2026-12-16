@@ -1,7 +1,6 @@
 petiole atproto
 
 import "github.com/Iribala/town-builder/internal/utils/security"
-
 import "kukicha.org/atproto" as atprotolib
 
 # ResolveHandle resolves a handle to its DID via the shared

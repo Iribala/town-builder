@@ -14,7 +14,7 @@ require (
 	github.com/redis/go-redis/v9 v9.7.3
 	kukicha.org/atproto v0.6.0
 	kukicha.org/game v0.2.1
-	kukicha.org/stdlib v0.86.14
+	kukicha.org/stdlib v0.86.15
 )
 
 require (
@@ -40,9 +40,9 @@ require (
 	github.com/rogpeppe/go-internal v1.16.0 // indirect
 	github.com/zeebo/xxh3 v1.1.0 // indirect
 	go.yaml.in/yaml/v4 v4.0.0 // indirect
-	golang.org/x/net v0.62.0 // indirect
+	golang.org/x/net v0.64.0 // indirect
 	golang.org/x/sync v0.25.0 // indirect
-	golang.org/x/sys v0.50.0 // indirect
+	golang.org/x/sys v0.51.0 // indirect
 	golang.org/x/term v0.48.0 // indirect
 	golang.org/x/text v0.44.0 // indirect
 	google.golang.org/genproto/googleapis/api v0.0.0-20261026165753-2ffab32bce7e // indirect
