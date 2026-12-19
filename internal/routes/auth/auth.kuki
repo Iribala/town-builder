@@ -34,6 +34,6 @@ func sseCookie(response: httphelper.Response, request: httphelper.Request)
     http.SetCookie(w, cookie)
     response.JSON(map of string to any{"status": "ok"}) onerr discard
 
-# kuki:suppress "exported-nonnull-reference" "deliberate carrier: internal app API — Kukicha enforces non-null at call sites; no Go consumers"
+# kuki:suppress "exported-nonnull-reference" "mutates mux: registers the POST /api/auth/sse-cookie route on the caller's ServeMux — the reference is the registration target; nil mux is a caller bug"
 func Register(mux: reference http.ServeMux)
     mux.Handle("POST /api/auth/sse-cookie", httphelper.Handler(sseCookie))

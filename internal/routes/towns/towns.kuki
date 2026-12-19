@@ -31,7 +31,7 @@ func byOwner(response: httphelper.Response, request: httphelper.Request)
         towns = append(towns, map of string to any{"town_id": id})
     response.JSON(map of string to any{"towns": towns, "count": len(towns)}) onerr discard
 
-# kuki:suppress "exported-nonnull-reference" "deliberate carrier: internal app API — Kukicha enforces non-null at call sites; no Go consumers"
+# kuki:suppress "exported-nonnull-reference" "mutates mux: registers the GET /api/towns/mine and /api/towns/by-owner/{did} routes on the caller's ServeMux — the reference is the registration target; nil mux is a caller bug"
 func Register(mux: reference http.ServeMux)
     mux.Handle(`GET /api/towns/mine`, httphelper.Handler(mine))
     mux.Handle(`GET /api/towns/by-owner/{did}`, httphelper.Handler(byOwner))

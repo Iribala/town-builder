@@ -32,7 +32,7 @@ func view(response: httphelper.Response, request: httphelper.Request)
     ids := town_helpers.TownIDsByOwner(did)
     response.JSON(map of string to any{"did": did, "count": len(ids)}) onerr discard
 
-# kuki:suppress "exported-nonnull-reference" "deliberate carrier: internal app API — Kukicha enforces non-null at call sites; no Go consumers"
+# kuki:suppress "exported-nonnull-reference" "mutates mux: registers the /atproto/identity/{handle}, /atproto/towns/{did} and /atproto/view/{did} routes on the caller's ServeMux — the reference is the registration target; nil mux is a caller bug"
 func Register(mux: reference http.ServeMux)
     mux.Handle(`GET /atproto/identity/{handle}`, httphelper.Handler(identity))
     mux.Handle(`GET /atproto/towns/{did}`, httphelper.Handler(towns))

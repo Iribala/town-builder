@@ -62,6 +62,6 @@ func tile(response: httphelper.Response, request: httphelper.Request)
     w.Header().Set("Vary", "Accept-Encoding")
     response.JSON(meta) onerr discard
 
-# kuki:suppress "exported-nonnull-reference" "deliberate carrier: internal app API — Kukicha enforces non-null at call sites; no Go consumers"
+# kuki:suppress "exported-nonnull-reference" "mutates mux: registers the GET /api/terrain/{z}/{x}/{y} tile route on the caller's ServeMux — the reference is the registration target; nil mux is a caller bug"
 func Register(mux: reference http.ServeMux)
     mux.Handle(`GET /api/terrain/{z}/{x}/{y}`, httphelper.Handler(tile))

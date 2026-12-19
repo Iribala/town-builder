@@ -40,7 +40,7 @@ func readyz(response: httphelper.Response, request: httphelper.Request)
     }
     response.JSON(body) onerr discard
 
-# kuki:suppress "exported-nonnull-reference" "deliberate carrier: internal app API — Kukicha enforces non-null at call sites; no Go consumers"
+# kuki:suppress "exported-nonnull-reference" "mutates mux: registers the GET /healthz and /readyz routes on the caller's ServeMux — the reference is the registration target; nil mux is a caller bug"
 func Register(mux: reference http.ServeMux)
     mux.Handle("GET /healthz", httphelper.Handler(livez))
     mux.Handle("GET /readyz", httphelper.Handler(readyz))
