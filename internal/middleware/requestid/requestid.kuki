@@ -1,6 +1,6 @@
 petiole requestid
 
-import "context"
+import "stdlib/ctx" as ctxpkg
 import "net/http"
 import "stdlib/http" as httphelper
 
@@ -12,5 +12,5 @@ func Wrap(next: http.Handler) http.Handler
 
 # FromContext returns the request ID assigned by Wrap, or "" outside a
 # wrapped chain.
-func FromContext(ctx: context.Context) string
-    return httphelper.RequestIDFromContext(ctx)
+func FromContext(h: ctxpkg.Handle) string
+    return httphelper.RequestIDFromContext(h)
