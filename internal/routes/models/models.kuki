@@ -4,6 +4,7 @@ import "net/http"
 import "os"
 import "path/filepath"
 import "stdlib/http" as httphelper
+import "stdlib/sandbox"
 import "stdlib/url" as urlpkg
 
 import "github.com/Iribala/town-builder/internal/config"
@@ -49,7 +50,17 @@ func getModel(response: httphelper.Response, request: httphelper.Request)
         }
         response.JSON(body) onerr discard
         return
-    response.ServeFile(request, modelPath)
+    # Serve from a sandbox rooted at the trusted models directory: the
+    # {category}/{model_name} segments are request-derived, so the file must
+    # be reached through the confined Root.FS() view (security/path-traversal)
+    # rather than by absolute name. ValidateModelPath plus the IsSubpath guard
+    # above stay as defense-in-depth.
+    box, boxErr := sandbox.New(s.ModelsPath)
+    if boxErr isnt empty
+        response.JSONInternalError("model store unavailable") onerr discard
+        return
+    defer box.Close()
+    http.ServeFileFS(response.Raw(), request.Raw(), box.FS(), filepath.Join(vc, vn))
 
 func fileExists(path: string) bool
     _, err := os.Stat(path)

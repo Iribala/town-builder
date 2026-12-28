@@ -7,6 +7,7 @@ import "stdlib/crypto"
 import "stdlib/http" as httphelper
 import "stdlib/json"
 import "stdlib/log"
+import "stdlib/sandbox"
 import "stdlib/string" as strpkg
 
 import "github.com/Iribala/town-builder/internal/config"
@@ -115,7 +116,15 @@ func favicon(response: httphelper.Response, request: httphelper.Request)
     if _, err := os.Stat(path); err isnt empty
         response.JSONNotFound("Favicon not found") onerr discard
         return
-    response.ServeFile(request, path)
+    # Serve from a sandbox rooted at the trusted static directory: any
+    # files-category serve inside a handler draws security/path-traversal,
+    # and the confined Root.FS() view is the sanctioned access pattern.
+    box, boxErr := sandbox.New("static")
+    if boxErr isnt empty
+        response.JSONInternalError("static store unavailable") onerr discard
+        return
+    defer box.Close()
+    http.ServeFileFS(response.Raw(), request.Raw(), box.FS(), "favicon.ico")
 
 # kuki:suppress "exported-nonnull-reference" "mutates mux: registers the GET / and /favicon.ico routes on the caller's ServeMux — the reference is the registration target; nil mux is a caller bug"
 func Register(mux: reference http.ServeMux)

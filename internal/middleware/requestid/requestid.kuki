@@ -1,7 +1,7 @@
 petiole requestid
 
-import "stdlib/ctx" as ctxpkg
 import "net/http"
+import "stdlib/ctx" as ctxpkg
 import "stdlib/http" as httphelper
 
 # Wrap assigns a time-ordered request ID (uuid v7) to every request —
