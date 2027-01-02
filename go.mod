@@ -14,7 +14,7 @@ require (
 	github.com/redis/go-redis/v9 v9.7.3
 	kukicha.org/atproto v0.10.1
 	kukicha.org/game v0.2.2
-	kukicha.org/stdlib v0.87.4
+	kukicha.org/stdlib v0.87.5
 )
 
 require (
